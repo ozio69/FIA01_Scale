@@ -31,6 +31,7 @@
             this.components = new System.ComponentModel.Container();
             this.tabControl1 = new System.Windows.Forms.TabControl();
             this.tabPage1 = new System.Windows.Forms.TabPage();
+            this._tBWeight2 = new System.Windows.Forms.RichTextBox();
             this._tBMinWeight = new System.Windows.Forms.TextBox();
             this._tBMaxWeight = new System.Windows.Forms.TextBox();
             this.button3 = new System.Windows.Forms.Button();
@@ -42,6 +43,12 @@
             this.bt_save_path = new System.Windows.Forms.Button();
             this._tBSavePath = new System.Windows.Forms.TextBox();
             this.dataGridView1 = new System.Windows.Forms.DataGridView();
+            this._dgvDate = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvTime = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvWoNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvSn = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvCartonNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvWeight = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.label1 = new System.Windows.Forms.Label();
             this.timer1 = new System.Windows.Forms.Timer(this.components);
             this.BarcodeTimer = new System.Windows.Forms.Timer(this.components);
@@ -52,14 +59,8 @@
             this.comboBoxComPorts = new System.Windows.Forms.ComboBox();
             this._btnStart = new System.Windows.Forms.Button();
             this._btnCheckComPort = new System.Windows.Forms.Button();
-            this._tBWeight2 = new System.Windows.Forms.RichTextBox();
             this.timer2 = new System.Windows.Forms.Timer(this.components);
-            this._dgvDate = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvTime = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvWoNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvSn = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvCartonNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvWeight = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this.cb_TestMode = new System.Windows.Forms.CheckBox();
             this.tabControl1.SuspendLayout();
             this.tabPage1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView1)).BeginInit();
@@ -76,6 +77,7 @@
             // 
             // tabPage1
             // 
+            this.tabPage1.Controls.Add(this.cb_TestMode);
             this.tabPage1.Controls.Add(this._tBWeight2);
             this.tabPage1.Controls.Add(this._tBMinWeight);
             this.tabPage1.Controls.Add(this._tBMaxWeight);
@@ -94,6 +96,21 @@
             this.tabPage1.TabIndex = 0;
             this.tabPage1.Text = "資料";
             this.tabPage1.UseVisualStyleBackColor = true;
+            // 
+            // _tBWeight2
+            // 
+            this._tBWeight2.BackColor = System.Drawing.SystemColors.ActiveCaptionText;
+            this._tBWeight2.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this._tBWeight2.Font = new System.Drawing.Font("微軟正黑體", 30F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this._tBWeight2.Location = new System.Drawing.Point(1093, 31);
+            this._tBWeight2.Multiline = false;
+            this._tBWeight2.Name = "_tBWeight2";
+            this._tBWeight2.ReadOnly = true;
+            this._tBWeight2.ScrollBars = System.Windows.Forms.RichTextBoxScrollBars.None;
+            this._tBWeight2.Size = new System.Drawing.Size(217, 78);
+            this._tBWeight2.TabIndex = 13;
+            this._tBWeight2.Text = "";
+            this._tBWeight2.MouseClick += new System.Windows.Forms.MouseEventHandler(this._tBWeight2_MouseClick);
             // 
             // _tBMinWeight
             // 
@@ -206,6 +223,48 @@
             this.dataGridView1.Size = new System.Drawing.Size(1394, 606);
             this.dataGridView1.TabIndex = 1;
             // 
+            // _dgvDate
+            // 
+            this._dgvDate.HeaderText = "日期";
+            this._dgvDate.Name = "_dgvDate";
+            this._dgvDate.ReadOnly = true;
+            this._dgvDate.Width = 80;
+            // 
+            // _dgvTime
+            // 
+            this._dgvTime.HeaderText = "時間";
+            this._dgvTime.Name = "_dgvTime";
+            this._dgvTime.ReadOnly = true;
+            this._dgvTime.Width = 60;
+            // 
+            // _dgvWoNum
+            // 
+            this._dgvWoNum.HeaderText = "工單號碼";
+            this._dgvWoNum.Name = "_dgvWoNum";
+            this._dgvWoNum.ReadOnly = true;
+            this._dgvWoNum.Width = 110;
+            // 
+            // _dgvSn
+            // 
+            this._dgvSn.HeaderText = "條碼序號";
+            this._dgvSn.Name = "_dgvSn";
+            this._dgvSn.ReadOnly = true;
+            this._dgvSn.Width = 350;
+            // 
+            // _dgvCartonNum
+            // 
+            this._dgvCartonNum.HeaderText = "箱號";
+            this._dgvCartonNum.Name = "_dgvCartonNum";
+            this._dgvCartonNum.ReadOnly = true;
+            this._dgvCartonNum.Width = 110;
+            // 
+            // _dgvWeight
+            // 
+            this._dgvWeight.HeaderText = "重量";
+            this._dgvWeight.Name = "_dgvWeight";
+            this._dgvWeight.ReadOnly = true;
+            this._dgvWeight.Width = 60;
+            // 
             // label1
             // 
             this.label1.AutoSize = true;
@@ -285,66 +344,21 @@
             this._btnCheckComPort.UseVisualStyleBackColor = true;
             this._btnCheckComPort.Click += new System.EventHandler(this._btnCheckComPort_Click);
             // 
-            // _tBWeight2
-            // 
-            this._tBWeight2.BackColor = System.Drawing.SystemColors.ActiveCaptionText;
-            this._tBWeight2.BorderStyle = System.Windows.Forms.BorderStyle.None;
-            this._tBWeight2.Font = new System.Drawing.Font("微軟正黑體", 30F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this._tBWeight2.Location = new System.Drawing.Point(1093, 31);
-            this._tBWeight2.Multiline = false;
-            this._tBWeight2.Name = "_tBWeight2";
-            this._tBWeight2.ReadOnly = true;
-            this._tBWeight2.ScrollBars = System.Windows.Forms.RichTextBoxScrollBars.None;
-            this._tBWeight2.Size = new System.Drawing.Size(217, 78);
-            this._tBWeight2.TabIndex = 13;
-            this._tBWeight2.Text = "";
-            // 
             // timer2
             // 
             this.timer2.Interval = 500;
             this.timer2.Tick += new System.EventHandler(this.timer2_Tick);
             // 
-            // _dgvDate
+            // cb_TestMode
             // 
-            this._dgvDate.HeaderText = "日期";
-            this._dgvDate.Name = "_dgvDate";
-            this._dgvDate.ReadOnly = true;
-            this._dgvDate.Width = 80;
-            // 
-            // _dgvTime
-            // 
-            this._dgvTime.HeaderText = "時間";
-            this._dgvTime.Name = "_dgvTime";
-            this._dgvTime.ReadOnly = true;
-            this._dgvTime.Width = 60;
-            // 
-            // _dgvWoNum
-            // 
-            this._dgvWoNum.HeaderText = "工單號碼";
-            this._dgvWoNum.Name = "_dgvWoNum";
-            this._dgvWoNum.ReadOnly = true;
-            this._dgvWoNum.Width = 110;
-            // 
-            // _dgvSn
-            // 
-            this._dgvSn.HeaderText = "條碼序號";
-            this._dgvSn.Name = "_dgvSn";
-            this._dgvSn.ReadOnly = true;
-            this._dgvSn.Width = 350;
-            // 
-            // _dgvCartonNum
-            // 
-            this._dgvCartonNum.HeaderText = "箱號";
-            this._dgvCartonNum.Name = "_dgvCartonNum";
-            this._dgvCartonNum.ReadOnly = true;
-            this._dgvCartonNum.Width = 110;
-            // 
-            // _dgvWeight
-            // 
-            this._dgvWeight.HeaderText = "重量";
-            this._dgvWeight.Name = "_dgvWeight";
-            this._dgvWeight.ReadOnly = true;
-            this._dgvWeight.Width = 60;
+            this.cb_TestMode.AutoSize = true;
+            this.cb_TestMode.Location = new System.Drawing.Point(1145, 119);
+            this.cb_TestMode.Name = "cb_TestMode";
+            this.cb_TestMode.Size = new System.Drawing.Size(117, 22);
+            this.cb_TestMode.TabIndex = 14;
+            this.cb_TestMode.Text = "TEST Mode";
+            this.cb_TestMode.UseVisualStyleBackColor = true;
+            this.cb_TestMode.CheckedChanged += new System.EventHandler(this.cb_TestMode_CheckedChanged);
             // 
             // Form1
             // 
@@ -406,6 +420,7 @@
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvSn;
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvCartonNum;
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvWeight;
+        private System.Windows.Forms.CheckBox cb_TestMode;
     }
 }
 

@@ -35,6 +35,7 @@ namespace Etica_Scale
 
         string indata;
 
+        int test_int = 0;
 
         public Form1()
         {
@@ -636,6 +637,37 @@ namespace Etica_Scale
         private void timer2_Tick(object sender, EventArgs e)
         {
             dataGridView1.Focus();
+        }
+
+        //測試模式，點擊 textbox_weight2
+        private void _tBWeight2_MouseClick(object sender, MouseEventArgs e)
+        {
+            if (cb_TestMode.Checked) {
+
+                long ticks = DateTime.Now.Ticks;
+                int randomNumber = (int)(ticks % 100000);
+                string formattedNumber = randomNumber.ToString("D5");
+
+                Random random = new Random(Convert.ToInt32(formattedNumber)  );
+                int randomNumberInRange = random.Next(1, 101); // Generates random integer values between 1 and 100
+
+                //判斷如果有重量，則使用真實重量
+                if (!string.IsNullOrEmpty(_tBWeight2.Text) ) {
+                    if (Convert.ToInt16(_tBWeight2.Text.ToString()) > 0) { randomNumberInRange = Convert.ToInt16(_tBWeight2.Text.ToString()); }
+                }
+                
+
+                test_int++;
+                //dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test"+ test_int.ToString() , _tBCartonNum.Text, _tBWeight2.Text);
+                dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text, randomNumberInRange.ToString() );
+                SaveDataGridViewToCsv();
+               
+            }
+        }
+
+        private void cb_TestMode_CheckedChanged(object sender, EventArgs e)
+        {
+            test_int = 0;
         }
     }
 }
