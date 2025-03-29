@@ -12,6 +12,8 @@ using System.Windows.Forms;
 using System.IO;
 using System.Media;
 using System.IO.Ports;
+using static System.Windows.Forms.VisualStyles.VisualStyleElement;
+using System.Text.RegularExpressions;
 
 //using System.Threading;
 
@@ -40,20 +42,10 @@ namespace Etica_Scale
         public Form1()
         {
             InitializeComponent();
-
-
-
             this.KeyPreview = true; // Enable form to receive key events before they reach the focused control
             this.PreviewKeyDown += new PreviewKeyDownEventHandler(Form1_PreviewKeyDown); // Subscribe to PreviewKeyDown event
             this.KeyPress += new KeyPressEventHandler(Form1_KeyPress); // Subscribe to KeyPress event
-
-
-
             barcode = new StringBuilder();
-            BarcodeTimer = new Timer();
-            BarcodeTimer.Interval = 100; // 100 milliseconds interval to determine end of barcode input
-            BarcodeTimer.Tick += BarcodeTimer_Tick;
-
         }
         private void Form1_Load(object sender, EventArgs e)
         {
@@ -98,30 +90,6 @@ namespace Etica_Scale
             label1.Text = DateTime.Now.ToString("yyyy-MM-dd  HH:mm:ss");
             _date = DateTime.Now.ToString("yyyyMMdd");
             _time = DateTime.Now.ToString("HH:mm:ss");
-
-      
-
-        }
-
-        private void BarcodeTimer_Tick(object sender, EventArgs e)
-        {
-            // Stop the timer
-            BarcodeTimer.Stop();
-
-            // If there is any input, add it to the DataGridView and clear the barcode
-            if (barcode.Length > 0)
-            {
-                string barcodeValue = barcode.ToString();
-                
-
-                // Add the new row to the DataGridView
-                dataGridView1.Rows.Add(_date,_time,_tBWoNum.Text, barcodeValue, _tBCartonNum.Text, _tBWeight2.Text);
-
-                // Clear the barcode string
-                barcode.Clear();
-
-              
-            }
         }
 
         private void Form1_KeyPress(object sender, KeyPressEventArgs e)
@@ -141,27 +109,35 @@ namespace Etica_Scale
                     //string barcodeValue = barcode.ToString();
                     string barcodeValue = RemoveEvenChars(barcode.ToString());
 
-
-                    // Check if barcode already exists in the DataGridView
-                    if (!BarcodeExistsInDataGridView(barcodeValue))
+                    // Check if work number or caton number is empty
+                    if (_tBCartonNum.Text == "" || _tBWoNum.Text == "")
                     {
-                        // Add the new row to the DataGridView
-                        dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text, _tBWeight2.Text);
-                        SaveDataGridViewToCsv();
-
-
-                        //序號9856791080-000000000000000-0-20LE0BW0001-19022024-10000188
+                        MessageBox.Show("工號 / 箱號不可為空!");
+                        // Clear the barcode string
+                        barcode.Clear();
+                        return;
                     }
 
-
-
-
+                    // Check if barcode already exists in the DataGridView
+                    if (!BarcodeExistsInDataGridView(barcodeValue) && IsValidSerialNumber(barcodeValue))
+                    {
+                        //序號9856791080-000000000000000-0-20LE0BW0001-19022024-10000188
+                        // Add the new row to the DataGridView
+                        dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
+                    }
 
                     // Clear the barcode string
                     barcode.Clear();
                 }
             }
 
+        }
+
+        public static bool IsValidSerialNumber(string input)
+        {
+            // 嚴格格式：六段，固定長度，只含英數字
+            string pattern = @"^[A-Za-z0-9]{10}-[A-Za-z0-9]{15}-[A-Za-z0-9]{1}-[A-Za-z0-9]{11}-[A-Za-z0-9]{8}-[A-Za-z0-9]{9}$";
+            return Regex.IsMatch(input, pattern);
         }
 
         private void Form1_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
@@ -214,10 +190,6 @@ namespace Etica_Scale
         private void btnSave_Click(object sender, EventArgs e)
         {
             SaveTextBoxesContent();
-            SaveDataGridViewToCsv();
-
-
-
         }
 
         private void btnLoad_Click(object sender, EventArgs e)
@@ -344,6 +316,10 @@ namespace Etica_Scale
                     }
                 }
 
+                // 把工號 箱號 重量上限 重量下陷 量測重量 判斷結果寫入CSV
+                string result = (float.Parse(_tBWeight2.Text) >= float.Parse(_tBMinWeight.Text) && float.Parse(_tBWeight2.Text) <= float.Parse(_tBMaxWeight.Text)) ? "OK" : "NG";
+                csvContent.AppendLine($"Result,{_tBWoNum.Text},{_tBCartonNum.Text},{_tBMaxWeight.Text},{_tBMinWeight.Text},{_tBWeight2.Text},{result}");
+
                 // 将内容写入 CSV 文件
                 File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
 
@@ -407,6 +383,50 @@ namespace Etica_Scale
                     }
                 }
             }
+
+            //更新已掃描數量
+            lblScanCount.Text = dataGridView1.RowCount.ToString();
+
+            // 判斷是否達到海運標準：144 pcs
+            if (int.TryParse(lblScanCount.Text, out int count))
+            {
+                if (count == 144)
+                {
+                    lblScanCount.ForeColor = Color.LightGreen;
+                }
+                else
+                {
+                    //滿一層的提醒黃色
+                    if (count % 36 == 0)
+                    {
+                        lblScanCount.ForeColor = Color.Yellow;
+                    }
+                    else
+                    {
+                        lblScanCount.ForeColor = Color.Red;
+                    }
+                }
+            }
+
+            //判斷是否可以儲存結果
+            if (_tBWeight2.ForeColor == Color.Lime && lblScanCount.ForeColor == Color.LightGreen)
+            {
+                btnSaveResult.Enabled = true;
+            }
+            else
+            {
+                btnSaveResult.Enabled = false;
+            }
+
+            //判斷是否可以清除資料
+            if (dataGridView1.RowCount > 0)
+            {
+                btnClear.Enabled = true;
+            }
+            else
+            {
+                btnClear.Enabled = false;
+            }
         }
 
         static void PlayWarningSound()
@@ -425,17 +445,16 @@ namespace Etica_Scale
         {
             _tBWeight2.Text = indata;
 
-            this.Width = dataGridView1.Width +35;
-            this.Height = dataGridView1.Height + 200;
+            //this.Width = dataGridView1.Width + 35;
+            //this.Height = dataGridView1.Height + 200;
 
-       
 
         }
 
 
         public void RecSerial()
         {
-            string portName = "COM5";
+            string portName = "COM1";
             int baudRate = 9600; // 根據你的設備設置波特率
 
             bool result = CheckComPortCommunication(portName, baudRate);
@@ -645,21 +664,9 @@ namespace Etica_Scale
             if (cb_TestMode.Checked) {
 
                 long ticks = DateTime.Now.Ticks;
-                int randomNumber = (int)(ticks % 100000);
-                string formattedNumber = randomNumber.ToString("D5");
-
-                Random random = new Random(Convert.ToInt32(formattedNumber)  );
-                int randomNumberInRange = random.Next(1, 101); // Generates random integer values between 1 and 100
-
-                //判斷如果有重量，則使用真實重量
-                if (!string.IsNullOrEmpty(_tBWeight2.Text) ) {
-                    if (Convert.ToInt16(_tBWeight2.Text.ToString()) > 0) { randomNumberInRange = Convert.ToInt16(_tBWeight2.Text.ToString()); }
-                }
-                
-
                 test_int++;
                 //dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test"+ test_int.ToString() , _tBCartonNum.Text, _tBWeight2.Text);
-                dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text, randomNumberInRange.ToString() );
+                dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text);
                 SaveDataGridViewToCsv();
                
             }
@@ -668,6 +675,34 @@ namespace Etica_Scale
         private void cb_TestMode_CheckedChanged(object sender, EventArgs e)
         {
             test_int = 0;
+        }
+
+        private void _tBWeight2_TextChanged(object sender, EventArgs e)
+        {
+
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            MessageBox.Show("此功能尚不開放!");
+        }
+
+        private void btnSaveResult_Click(object sender, EventArgs e)
+        {
+            SaveDataGridViewToCsv();
+            _tBCartonNum.Text = "";
+            dataGridView1.Rows.Clear();
+        }
+
+        private void btnClear_Click(object sender, EventArgs e)
+        {
+            _tBCartonNum.Text = "";
+            dataGridView1.Rows.Clear();
+        }
+
+        private void tmUpdateConfig_Tick(object sender, EventArgs e)
+        {
+            LoadTextBoxesContent();
         }
     }
 }
