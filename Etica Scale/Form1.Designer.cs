@@ -47,11 +47,6 @@
             this.bt_save_path = new System.Windows.Forms.Button();
             this._tBSavePath = new System.Windows.Forms.TextBox();
             this.dataGridView1 = new System.Windows.Forms.DataGridView();
-            this._dgvDate = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvTime = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvWoNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvSn = new System.Windows.Forms.DataGridViewTextBoxColumn();
-            this._dgvCartonNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.label1 = new System.Windows.Forms.Label();
             this.timer1 = new System.Windows.Forms.Timer(this.components);
             this.btnSave = new System.Windows.Forms.Button();
@@ -67,6 +62,12 @@
             this.btnSaveResult = new System.Windows.Forms.Button();
             this.btnClear = new System.Windows.Forms.Button();
             this.tmUpdateConfig = new System.Windows.Forms.Timer(this.components);
+            this.label7 = new System.Windows.Forms.Label();
+            this.lblScanedBoxCountToday = new System.Windows.Forms.Label();
+            this._dgvDate = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvWoNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvSn = new System.Windows.Forms.DataGridViewTextBoxColumn();
+            this._dgvCartonNum = new System.Windows.Forms.DataGridViewTextBoxColumn();
             this.tabControl1.SuspendLayout();
             this.tabPage1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView1)).BeginInit();
@@ -266,7 +267,6 @@
             this.dataGridView1.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             this.dataGridView1.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] {
             this._dgvDate,
-            this._dgvTime,
             this._dgvWoNum,
             this._dgvSn,
             this._dgvCartonNum});
@@ -276,41 +276,6 @@
             this.dataGridView1.RowTemplate.Height = 31;
             this.dataGridView1.Size = new System.Drawing.Size(752, 404);
             this.dataGridView1.TabIndex = 1;
-            // 
-            // _dgvDate
-            // 
-            this._dgvDate.HeaderText = "日期";
-            this._dgvDate.Name = "_dgvDate";
-            this._dgvDate.ReadOnly = true;
-            this._dgvDate.Width = 80;
-            // 
-            // _dgvTime
-            // 
-            this._dgvTime.HeaderText = "時間";
-            this._dgvTime.Name = "_dgvTime";
-            this._dgvTime.ReadOnly = true;
-            this._dgvTime.Width = 60;
-            // 
-            // _dgvWoNum
-            // 
-            this._dgvWoNum.HeaderText = "工單號碼";
-            this._dgvWoNum.Name = "_dgvWoNum";
-            this._dgvWoNum.ReadOnly = true;
-            this._dgvWoNum.Width = 110;
-            // 
-            // _dgvSn
-            // 
-            this._dgvSn.HeaderText = "條碼序號";
-            this._dgvSn.Name = "_dgvSn";
-            this._dgvSn.ReadOnly = true;
-            this._dgvSn.Width = 350;
-            // 
-            // _dgvCartonNum
-            // 
-            this._dgvCartonNum.HeaderText = "箱號";
-            this._dgvCartonNum.Name = "_dgvCartonNum";
-            this._dgvCartonNum.ReadOnly = true;
-            this._dgvCartonNum.Width = 110;
             // 
             // label1
             // 
@@ -401,10 +366,10 @@
             // label6
             // 
             this.label6.AutoSize = true;
-            this.label6.Font = new System.Drawing.Font("新細明體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.label6.Font = new System.Drawing.Font("新細明體", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
             this.label6.Location = new System.Drawing.Point(772, 168);
             this.label6.Name = "label6";
-            this.label6.Size = new System.Drawing.Size(87, 16);
+            this.label6.Size = new System.Drawing.Size(92, 16);
             this.label6.TabIndex = 18;
             this.label6.Text = "已掃描數量";
             // 
@@ -434,12 +399,12 @@
             // 
             // btnClear
             // 
-            this.btnClear.Font = new System.Drawing.Font("新細明體", 14.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.btnClear.Location = new System.Drawing.Point(772, 328);
+            this.btnClear.Font = new System.Drawing.Font("新細明體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.btnClear.Location = new System.Drawing.Point(775, 431);
             this.btnClear.Name = "btnClear";
-            this.btnClear.Size = new System.Drawing.Size(111, 55);
+            this.btnClear.Size = new System.Drawing.Size(115, 30);
             this.btnClear.TabIndex = 21;
-            this.btnClear.Text = "資料清除";
+            this.btnClear.Text = "當前資料清除";
             this.btnClear.UseVisualStyleBackColor = true;
             this.btnClear.Click += new System.EventHandler(this.btnClear_Click);
             // 
@@ -449,12 +414,65 @@
             this.tmUpdateConfig.Interval = 1000;
             this.tmUpdateConfig.Tick += new System.EventHandler(this.tmUpdateConfig_Tick);
             // 
+            // label7
+            // 
+            this.label7.AutoSize = true;
+            this.label7.Font = new System.Drawing.Font("新細明體", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.label7.Location = new System.Drawing.Point(774, 474);
+            this.label7.Name = "label7";
+            this.label7.Size = new System.Drawing.Size(109, 16);
+            this.label7.TabIndex = 22;
+            this.label7.Text = "本日已掃箱數";
+            // 
+            // lblScanedBoxCountToday
+            // 
+            this.lblScanedBoxCountToday.AutoSize = true;
+            this.lblScanedBoxCountToday.BackColor = System.Drawing.SystemColors.ActiveCaptionText;
+            this.lblScanedBoxCountToday.Font = new System.Drawing.Font("新細明體", 20.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblScanedBoxCountToday.ForeColor = System.Drawing.SystemColors.ButtonHighlight;
+            this.lblScanedBoxCountToday.Location = new System.Drawing.Point(777, 504);
+            this.lblScanedBoxCountToday.Name = "lblScanedBoxCountToday";
+            this.lblScanedBoxCountToday.Padding = new System.Windows.Forms.Padding(0, 0, 50, 0);
+            this.lblScanedBoxCountToday.Size = new System.Drawing.Size(76, 27);
+            this.lblScanedBoxCountToday.TabIndex = 23;
+            this.lblScanedBoxCountToday.Text = "0";
+            // 
+            // _dgvDate
+            // 
+            this._dgvDate.HeaderText = "日期時間";
+            this._dgvDate.Name = "_dgvDate";
+            this._dgvDate.ReadOnly = true;
+            this._dgvDate.Width = 80;
+            // 
+            // _dgvWoNum
+            // 
+            this._dgvWoNum.HeaderText = "工單號碼";
+            this._dgvWoNum.Name = "_dgvWoNum";
+            this._dgvWoNum.ReadOnly = true;
+            this._dgvWoNum.Width = 110;
+            // 
+            // _dgvSn
+            // 
+            this._dgvSn.HeaderText = "條碼序號";
+            this._dgvSn.Name = "_dgvSn";
+            this._dgvSn.ReadOnly = true;
+            this._dgvSn.Width = 350;
+            // 
+            // _dgvCartonNum
+            // 
+            this._dgvCartonNum.HeaderText = "箱號";
+            this._dgvCartonNum.Name = "_dgvCartonNum";
+            this._dgvCartonNum.ReadOnly = true;
+            this._dgvCartonNum.Width = 110;
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(945, 563);
             this.Controls.Add(this.btnClear);
+            this.Controls.Add(this.lblScanedBoxCountToday);
+            this.Controls.Add(this.label7);
             this.Controls.Add(this.btnSaveResult);
             this.Controls.Add(this.lblScanCount);
             this.Controls.Add(this.label6);
@@ -504,11 +522,6 @@
         private System.Windows.Forms.RichTextBox _tBWeight2;
         private System.Windows.Forms.Timer timer2;
         private System.Windows.Forms.CheckBox cb_TestMode;
-        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvDate;
-        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvTime;
-        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvWoNum;
-        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvSn;
-        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvCartonNum;
         private System.Windows.Forms.Button button1;
         private System.Windows.Forms.Label label5;
         private System.Windows.Forms.Label label4;
@@ -521,6 +534,12 @@
         private System.Windows.Forms.Button btnSaveResult;
         private System.Windows.Forms.Button btnClear;
         private System.Windows.Forms.Timer tmUpdateConfig;
+        private System.Windows.Forms.Label label7;
+        private System.Windows.Forms.Label lblScanedBoxCountToday;
+        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvDate;
+        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvWoNum;
+        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvSn;
+        private System.Windows.Forms.DataGridViewTextBoxColumn _dgvCartonNum;
     }
 }
 

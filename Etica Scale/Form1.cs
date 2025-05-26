@@ -29,8 +29,7 @@ namespace Etica_Scale
         private bool _continue;
 
 
-        string _date = "";
-        string _time = "";
+        string _date_time = "";
         private StringBuilder barcode;
         private const string ConfigFileName = "_setup.ini";
 
@@ -87,9 +86,8 @@ namespace Etica_Scale
 
         private void timer1_Tick(object sender, EventArgs e)
         {
-            label1.Text = DateTime.Now.ToString("yyyy-MM-dd  HH:mm:ss");
-            _date = DateTime.Now.ToString("yyyyMMdd");
-            _time = DateTime.Now.ToString("HH:mm:ss");
+            _date_time = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
+            label1.Text = _date_time;
         }
 
         private void Form1_KeyPress(object sender, KeyPressEventArgs e)
@@ -108,7 +106,7 @@ namespace Etica_Scale
                 {
                     //string barcodeValue = barcode.ToString();
                     string barcodeValue = RemoveEvenChars(barcode.ToString());
-
+                    barcodeValue = barcodeValue.TrimEnd();
                     // Check if work number or caton number is empty
                     if (_tBCartonNum.Text == "" || _tBWoNum.Text == "")
                     {
@@ -118,12 +116,15 @@ namespace Etica_Scale
                         return;
                     }
 
-                    // Check if barcode already exists in the DataGridView
-                    if (!BarcodeExistsInDataGridView(barcodeValue) && IsValidSerialNumber(barcodeValue))
+                    // 获取当前日期作为文件名的一部分
+                    string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
+                    string filePath = Path.Combine(_tBSavePath.Text, fileName);
+
+                    // Check if barcode already exists in the DataGridView or is invalid or already exists in the CSV file 
+                    if (!BarcodeExistsInDataGridView(barcodeValue) && IsValidSerialNumber(barcodeValue) && !CheckIfCsvContainsValue(filePath, barcodeValue))
                     {
-                        //序號9856791080-000000000000000-0-20LE0BW0001-19022024-10000188
                         // Add the new row to the DataGridView
-                        dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
+                        dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
                     }
 
                     // Clear the barcode string
@@ -199,7 +200,7 @@ namespace Etica_Scale
             RecSerial();
 
             // Add the new row to the DataGridView
-            //dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "9856791080-000000000000000-0-20LE0BW0001-19022024-10000188", _tBCartonNum.Text, _tBWeight.Text);
+            //dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "9856791080-000000000000000-0-20LE0BW0001-19022024-10000188", _tBCartonNum.Text, _tBWeight.Text);
             //序號9856791080-000000000000000-0-20LE0BW0001-19022024-10000188
 
 
@@ -213,7 +214,6 @@ namespace Etica_Scale
                 using (StreamWriter writer = new StreamWriter(ConfigFileName))
                 {
                     writer.WriteLine($"WoNum={_tBWoNum.Text}");
-                    writer.WriteLine($"CartonNum={_tBCartonNum.Text}");
                     writer.WriteLine($"MaxWeight={_tBMaxWeight.Text}");
                     writer.WriteLine($"MinWeight={_tBMinWeight.Text}");
                     writer.WriteLine($"SavePath={_tBSavePath.Text}");
@@ -242,8 +242,6 @@ namespace Etica_Scale
                         {
                             if (line.StartsWith("WoNum="))
                                 _tBWoNum.Text = line.Substring("WoNum=".Length);
-                            else if (line.StartsWith("CartonNum="))
-                                _tBCartonNum.Text = line.Substring("CartonNum=".Length);
                             else if (line.StartsWith("MaxWeight="))
                                 _tBMaxWeight.Text = line.Substring("MaxWeight=".Length);
                             else if (line.StartsWith("MinWeight="))
@@ -301,25 +299,26 @@ namespace Etica_Scale
                     // 获取 _dgvSn 列的值
                     object dgvSnValue = row.Cells["_dgvSn"].Value;
 
-                    // 检查 _dgvSn 列的值是否存在并且不重复
-                    if (dgvSnValue != null && !CheckIfCsvContainsValue(filePath, dgvSnValue.ToString()))
+                    // 检查 _dgvSn 列的值是否存在
+                    if (dgvSnValue != null)
                     {
                         // 构建整行数据，并使用逗号分隔
                         StringBuilder rowData = new StringBuilder();
+                        rowData.Append("Map");
                         foreach (DataGridViewCell cell in row.Cells)
                         {
-                            if (rowData.Length > 0)
-                                rowData.Append(",");
+                            rowData.Append(",");
                             rowData.Append(cell.Value);
                         }
                         csvContent.AppendLine(rowData.ToString());
                     }
                 }
 
-                // 把工號 箱號 重量上限 重量下陷 量測重量 判斷結果寫入CSV
+                // 把日期時間 工號 箱號 重量上限 重量下陷 量測重量 判斷結果寫入CSV
                 string result = (float.Parse(_tBWeight2.Text) >= float.Parse(_tBMinWeight.Text) && float.Parse(_tBWeight2.Text) <= float.Parse(_tBMaxWeight.Text)) ? "OK" : "NG";
-                csvContent.AppendLine($"Result,{_tBWoNum.Text},{_tBCartonNum.Text},{_tBMaxWeight.Text},{_tBMinWeight.Text},{_tBWeight2.Text},{result}");
-
+                string currentDateTime = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
+                csvContent.AppendLine($"Result,{currentDateTime},{_tBWoNum.Text},{_tBCartonNum.Text},{_tBMaxWeight.Text},{_tBMinWeight.Text},{_tBWeight2.Text},{result}");
+                
                 // 将内容写入 CSV 文件
                 File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
 
@@ -340,7 +339,7 @@ namespace Etica_Scale
                 {
                     // 检查每行的第一个字段（假设只有一个字段）
                     string[] fields = line.Split(',');
-                    if (fields.Length > 0 && fields[3].Trim() == valueToCheck)
+                    if (fields.Length > 0 && fields[2].Trim() == valueToCheck)
                     {
                         return true; // 找到相同值，返回 true
                     }
@@ -408,10 +407,18 @@ namespace Etica_Scale
                 }
             }
 
+            //更新今日已掃描數量
+            lblScanedBoxCountToday.Text = GetTodayScanCount().ToString();
+
             //判斷是否可以儲存結果
             if (_tBWeight2.ForeColor == Color.Lime && lblScanCount.ForeColor == Color.LightGreen)
             {
                 btnSaveResult.Enabled = true;
+                //可以儲存結果的話 讓儲存結果的按鈕文字變為紅色與黑色交替閃爍
+                if (btnSaveResult.ForeColor == Color.Red)
+                    btnSaveResult.ForeColor = Color.Black;
+                else
+                    btnSaveResult.ForeColor = Color.Red;
             }
             else
             {
@@ -492,10 +499,6 @@ namespace Etica_Scale
 
         private void DataReceivedHandler(object sender, SerialDataReceivedEventArgs e)
         {
-
-
-
-
 
             SerialPort sp = (SerialPort)sender;
             try
@@ -581,7 +584,7 @@ namespace Etica_Scale
             }
         }
 
-        private void _btnStart_Click(object sender, EventArgs e)
+        private void change_status()
         {
             if (_btnStart.Text == "Start")
             {
@@ -607,7 +610,8 @@ namespace Etica_Scale
                 btnLoad.Enabled = false;
                 _btnCheckComPort.Enabled = false;
             }
-            else {
+            else
+            {
 
                 btnSave.Enabled = true;
                 btnLoad.Enabled = true;
@@ -641,9 +645,10 @@ namespace Etica_Scale
                 }
 
             }
-
-
-        
+        }
+        private void _btnStart_Click(object sender, EventArgs e)
+        {
+            change_status();
         }
 
         private void _btnCheckComPort_Click(object sender, EventArgs e)
@@ -661,14 +666,15 @@ namespace Etica_Scale
         //測試模式，點擊 textbox_weight2
         private void _tBWeight2_MouseClick(object sender, MouseEventArgs e)
         {
-            if (cb_TestMode.Checked) {
+            if (cb_TestMode.Checked)
+            {
 
                 long ticks = DateTime.Now.Ticks;
                 test_int++;
-                //dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test"+ test_int.ToString() , _tBCartonNum.Text, _tBWeight2.Text);
-                dataGridView1.Rows.Add(_date, _time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text);
+                //dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "test"+ test_int.ToString() , _tBCartonNum.Text, _tBWeight2.Text);
+                dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text);
                 SaveDataGridViewToCsv();
-               
+
             }
         }
 
@@ -690,8 +696,9 @@ namespace Etica_Scale
         private void btnSaveResult_Click(object sender, EventArgs e)
         {
             SaveDataGridViewToCsv();
-            _tBCartonNum.Text = "";
             dataGridView1.Rows.Clear();
+            change_status();
+            _tBCartonNum.Text = "";
         }
 
         private void btnClear_Click(object sender, EventArgs e)
@@ -703,6 +710,38 @@ namespace Etica_Scale
         private void tmUpdateConfig_Tick(object sender, EventArgs e)
         {
             LoadTextBoxesContent();
+        }
+        private int GetTodayScanCount()
+        {
+            string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
+            string filePath = Path.Combine(_tBSavePath.Text, fileName);
+
+            if (!File.Exists(filePath))
+            {
+                return 0;
+            }
+
+            try
+            {
+                var cartonNumbers = new HashSet<string>();
+                string[] lines = File.ReadAllLines(filePath);
+
+                foreach (string line in lines)
+                {
+                    string[] fields = line.Split(',');
+                    if (fields[0] == "Result")
+                    {
+                        cartonNumbers.Add(fields[1].Trim());
+                    }
+                }
+
+                return cartonNumbers.Count;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error reading CSV file: {ex.Message}");
+                return 0;
+            }
         }
     }
 }
