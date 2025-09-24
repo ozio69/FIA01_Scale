@@ -8,64 +8,52 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-
 using System.IO;
 using System.Media;
 using System.IO.Ports;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement;
 using System.Text.RegularExpressions;
-
-//using System.Threading;
-
+using System.Net.Http;             
+using Newtonsoft.Json.Linq;        
 
 namespace Etica_Scale
 {
-
-
     public partial class Form1 : Form
     {
-
         private SerialPort _serialPort;
         private bool _continue;
-
 
         string _date_time = "";
         private StringBuilder barcode;
         private const string ConfigFileName = "_setup.ini";
 
-
         string indata;
-
         int test_int = 0;
+
+        // API 相關
+        private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        private string apiBase = "http://192.168.28.37:8800"; 
 
         public Form1()
         {
             InitializeComponent();
-            this.KeyPreview = true; // Enable form to receive key events before they reach the focused control
-            this.PreviewKeyDown += new PreviewKeyDownEventHandler(Form1_PreviewKeyDown); // Subscribe to PreviewKeyDown event
-            this.KeyPress += new KeyPressEventHandler(Form1_KeyPress); // Subscribe to KeyPress event
+            
+            this.KeyPreview = true;
             barcode = new StringBuilder();
         }
+
         private void Form1_Load(object sender, EventArgs e)
         {
             label1.Text = DateTime.Now.ToString("yyyy-MM-dd  HH:mm:ss");
             dataGridView1.DefaultCellStyle.Font = new Font(dataGridView1.Font.FontFamily, 8F);
-
-            // Set the column header style
             dataGridView1.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-
             SetDataGridViewColumnAlignment(DataGridViewContentAlignment.MiddleCenter);
 
-            //檢查com port
-            CheckComPort();
-
-            //讀取設定
-            LoadTextBoxesContent();
-
+            CheckComPort();        // 檢查 COM
+            LoadTextBoxesContent();// 讀設定
         }
+
         private void bt_save_path_Click(object sender, EventArgs e)
         {
-
             using (OpenFileDialog openFileDialog = new OpenFileDialog())
             {
                 openFileDialog.ValidateNames = false;
@@ -76,12 +64,9 @@ namespace Etica_Scale
                 if (openFileDialog.ShowDialog() == DialogResult.OK)
                 {
                     string folderPath = System.IO.Path.GetDirectoryName(openFileDialog.FileName);
-                    //MessageBox.Show("Selected Folder: " + folderPath);
                     _tBSavePath.Text = folderPath;
-
                 }
             }
-
         }
 
         private void timer1_Tick(object sender, EventArgs e)
@@ -89,49 +74,71 @@ namespace Etica_Scale
             _date_time = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
             label1.Text = _date_time;
         }
-
-        private void Form1_KeyPress(object sender, KeyPressEventArgs e)
+                
+        private async void Form1_KeyPress(object sender, KeyPressEventArgs e)
         {
-
-
-            // Append the character to the barcode string if it's not an Enter key
             if (e.KeyChar != (char)Keys.Enter)
             {
                 barcode.Append(e.KeyChar);
             }
             else
             {
-                // If Enter key is pressed, process the barcode
                 if (barcode.Length > 0)
                 {
-                    //string barcodeValue = barcode.ToString();
-                    string barcodeValue = RemoveEvenChars(barcode.ToString());
-                    barcodeValue = barcodeValue.TrimEnd();
-                    // Check if work number or caton number is empty
-                    if (_tBCartonNum.Text == "" || _tBWoNum.Text == "")
+                    string raw = barcode.ToString();
+                    barcode.Clear();
+
+                    // 偵測是否字元重複（AABBCC…）
+                    string barcodeValue = FixDoubleScanIfNeeded(raw).Trim();
+
+                    // 基本欄位不可空
+                    if (string.IsNullOrWhiteSpace(_tBCartonNum.Text) || string.IsNullOrWhiteSpace(_tBWoNum.Text))
                     {
                         MessageBox.Show("工號 / 箱號不可為空!");
-                        // Clear the barcode string
-                        barcode.Clear();
                         return;
                     }
 
-                    // 获取当前日期作为文件名的一部分
+                    // 檢查是否重複或格式不符
                     string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
                     string filePath = Path.Combine(_tBSavePath.Text, fileName);
-
-                    // Check if barcode already exists in the DataGridView or is invalid or already exists in the CSV file 
-                    if (!BarcodeExistsInDataGridView(barcodeValue) && IsValidSerialNumber(barcodeValue) && !CheckIfCsvContainsValue(filePath, barcodeValue))
+                    if (BarcodeExistsInDataGridView(barcodeValue))
+                        return;
+                    if (!IsValidSerialNumber(barcodeValue))
                     {
-                        // Add the new row to the DataGridView
-                        dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
+                        MessageBox.Show("序號格式不符。");
+                        return;
+                    }
+                    if (CheckIfCsvContainsValue(filePath, barcodeValue))
+                        return;
+
+                    // 呼叫 API
+                    try
+                    {
+                        var (ok, errors, _) = await ValidateSnWithApiAsync(barcodeValue);
+                        if (!ok)
+                        {
+                            string msg = "以下檢核未通過：\n" + string.Join("\n", errors.Select(s => "• " + s));
+                            MessageBox.Show(msg, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            PlayWarningSound();
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("查詢 API 發生錯誤：\n" + ex.Message, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        PlayWarningSound();
+                        return;
                     }
 
-                    // Clear the barcode string
-                    barcode.Clear();
+                    // 全部通過才加入資料列
+                    dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
                 }
             }
-
+        }
+        
+        private void Form1_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter) e.IsInputKey = true;
         }
 
         public static bool IsValidSerialNumber(string input)
@@ -141,51 +148,40 @@ namespace Etica_Scale
             return Regex.IsMatch(input, pattern);
         }
 
-        private void Form1_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
+        // 必要時修正「雙重掃碼」
+        private static string FixDoubleScanIfNeeded(string s)
         {
-            // Handle Enter key in PreviewKeyDown to prevent it from being processed twice
-            if (e.KeyCode == Keys.Enter)
+            if (string.IsNullOrEmpty(s)) return s;
+            if (s.Length % 2 == 0)
             {
-                e.IsInputKey = true;
-            }
-        }
-
-        private string RemoveEvenChars(string input)
-        {
-            StringBuilder result = new StringBuilder();
-
-            for (int i = 0; i < input.Length; i++)
-            {
-                // Append characters at odd positions (1st, 3rd, 5th, ...) to result
-                if (i % 2 == 0)
+                bool looksDoubled = true;
+                for (int i = 0; i < s.Length; i += 2)
+                    if (s[i] != s[i + 1]) { looksDoubled = false; break; }
+                if (looksDoubled)
                 {
-                    result.Append(input[i]);
+                    var sb = new StringBuilder(s.Length / 2);
+                    for (int i = 0; i < s.Length; i += 2) sb.Append(s[i]);
+                    return sb.ToString();
                 }
             }
-
-            return result.ToString();
+            return s;
         }
 
-        private bool BarcodeExistsInDataGridView(string barcode)
+        private bool BarcodeExistsInDataGridView(string barcodeValue)
         {
-            // Check if the barcode already exists in any row of the DataGridView
             foreach (DataGridViewRow row in dataGridView1.Rows)
             {
-                if (row.Cells["_dgvSn"].Value != null && row.Cells["_dgvSn"].Value.ToString() == barcode)
-                {
+                if (row.Cells["_dgvSn"].Value != null &&
+                    row.Cells["_dgvSn"].Value.ToString() == barcodeValue)
                     return true;
-                }
             }
             return false;
         }
 
         private void SetDataGridViewColumnAlignment(DataGridViewContentAlignment alignment)
         {
-            // Set alignment for all columns in the DataGridView
             foreach (DataGridViewColumn column in dataGridView1.Columns)
-            {
                 column.DefaultCellStyle.Alignment = alignment;
-            }
         }
 
         private void btnSave_Click(object sender, EventArgs e)
@@ -195,17 +191,9 @@ namespace Etica_Scale
 
         private void btnLoad_Click(object sender, EventArgs e)
         {
-            //讀取設定
             LoadTextBoxesContent();
             RecSerial();
-
-            // Add the new row to the DataGridView
-            //dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "9856791080-000000000000000-0-20LE0BW0001-19022024-10000188", _tBCartonNum.Text, _tBWeight.Text);
-            //序號9856791080-000000000000000-0-20LE0BW0001-19022024-10000188
-
-
         }
-
 
         private void SaveTextBoxesContent()
         {
@@ -217,11 +205,9 @@ namespace Etica_Scale
                     writer.WriteLine($"MaxWeight={_tBMaxWeight.Text}");
                     writer.WriteLine($"MinWeight={_tBMinWeight.Text}");
                     writer.WriteLine($"SavePath={_tBSavePath.Text}");
-                    writer.WriteLine($"ComPort={comboBoxComPorts.SelectedItem.ToString()}");
-
+                    var sel = comboBoxComPorts.SelectedItem;
+                    writer.WriteLine($"ComPort={(sel == null ? "" : sel.ToString())}");
                 }
-
-                //MessageBox.Show("Textboxes content saved successfully.");
             }
             catch (Exception ex)
             {
@@ -250,25 +236,14 @@ namespace Etica_Scale
                                 _tBSavePath.Text = line.Substring("SavePath=".Length);
                             else if (line.StartsWith("ComPort="))
                             {
-                                // 將 COM5 設置為預設選項（如果存在）
-                                string defaultPort = line.Substring("ComPort=".Length); ;
-                                //MessageBox.Show("defaultPort:" + defaultPort);
+                                string defaultPort = line.Substring("ComPort=".Length);
                                 if (comboBoxComPorts.Items.Contains(defaultPort))
-                                {
                                     comboBoxComPorts.SelectedItem = defaultPort;
-                                }
                                 else if (comboBoxComPorts.Items.Count > 0)
-                                {
-                                    // 如果 COM5 不存在，設置第一個端口為預選項
                                     comboBoxComPorts.SelectedIndex = 0;
-                                }
                             }
-
-
                         }
                     }
-
-                    //MessageBox.Show("Textboxes content loaded successfully.");
                 }
                 else
                 {
@@ -283,9 +258,6 @@ namespace Etica_Scale
 
         private void SaveDataGridViewToCsv()
         {
-
-
-            // 获取当前日期作为文件名的一部分
             string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
             string filePath = Path.Combine(_tBSavePath.Text, fileName);
 
@@ -293,16 +265,11 @@ namespace Etica_Scale
             {
                 StringBuilder csvContent = new StringBuilder();
 
-                // 遍历 dgv 中的每一行数据
                 foreach (DataGridViewRow row in dataGridView1.Rows)
                 {
-                    // 获取 _dgvSn 列的值
                     object dgvSnValue = row.Cells["_dgvSn"].Value;
-
-                    // 检查 _dgvSn 列的值是否存在
                     if (dgvSnValue != null)
                     {
-                        // 构建整行数据，并使用逗号分隔
                         StringBuilder rowData = new StringBuilder();
                         rowData.Append("Map");
                         foreach (DataGridViewCell cell in row.Cells)
@@ -313,16 +280,16 @@ namespace Etica_Scale
                         csvContent.AppendLine(rowData.ToString());
                     }
                 }
+                
+                string result = (float.TryParse(_tBWeight2.Text, out var w) &&
+                                 float.TryParse(_tBMinWeight.Text, out var min) &&
+                                 float.TryParse(_tBMaxWeight.Text, out var max) &&
+                                 w >= min && w <= max) ? "OK" : "NG";
 
-                // 把日期時間 工號 箱號 重量上限 重量下陷 量測重量 判斷結果寫入CSV
-                string result = (float.Parse(_tBWeight2.Text) >= float.Parse(_tBMinWeight.Text) && float.Parse(_tBWeight2.Text) <= float.Parse(_tBMaxWeight.Text)) ? "OK" : "NG";
                 string currentDateTime = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
                 csvContent.AppendLine($"Result,{currentDateTime},{_tBWoNum.Text},{_tBCartonNum.Text},{_tBMaxWeight.Text},{_tBMinWeight.Text},{_tBWeight2.Text},{result}");
-                
-                // 将内容写入 CSV 文件
-                File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
 
-                //MessageBox.Show($"DataGridView saved to {filePath} successfully.");
+                File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
             }
             catch (Exception ex)
             {
@@ -337,151 +304,85 @@ namespace Etica_Scale
                 string[] lines = File.ReadAllLines(filePath);
                 foreach (string line in lines)
                 {
-                    // 检查每行的第一个字段（假设只有一个字段）
                     string[] fields = line.Split(',');
-                    if (fields.Length > 0 && fields[2].Trim() == valueToCheck)
-                    {
-                        return true; // 找到相同值，返回 true
-                    }
+                    // "Map,DateTime,WoNum,SN,Carton" → SN 在欄位 3
+                    if (fields.Length > 3 && fields[3].Trim() == valueToCheck)
+                        return true;
                 }
             }
-            return false; // 没有找到相同值，返回 false
+            return false;
         }
-
 
         private void tmCheckWeight_Tick(object sender, EventArgs e)
         {
-
-
-            // 获取当前重量的数值
             if (double.TryParse(_tBWeight2.Text, out double currentWeight))
             {
-                // 获取上限重量和下限重量的数值
                 if (double.TryParse(_tBMaxWeight.Text, out double upperLimit) &&
                     double.TryParse(_tBMinWeight.Text, out double lowerLimit))
                 {
-                    // 根据当前重量与上下限进行比较，设置文本框的颜色
                     if (currentWeight > upperLimit)
                     {
-                        _tBWeight2.ForeColor = Color.Red;
-
-                        PlayWarningSound();
-                        PlayWarningSound();
+                        _tBWeight2.ForeColor = Color.Red; PlayWarningSound(); PlayWarningSound();
                     }
                     else if (currentWeight < lowerLimit)
                     {
-                        _tBWeight2.ForeColor = Color.Yellow;
-
-                        PlayWarningSound();
-                        PlayWarningSound();
+                        _tBWeight2.ForeColor = Color.Yellow; PlayWarningSound(); PlayWarningSound();
                     }
                     else
                     {
                         _tBWeight2.ForeColor = Color.Lime;
-
                     }
                 }
             }
 
-            //更新已掃描數量
             lblScanCount.Text = dataGridView1.RowCount.ToString();
 
-            // 判斷是否達到海運標準：144 pcs
             if (int.TryParse(lblScanCount.Text, out int count))
             {
-                if (count == 144)
-                {
-                    lblScanCount.ForeColor = Color.LightGreen;
-                }
-                else
-                {
-                    //滿一層的提醒黃色
-                    if (count % 36 == 0)
-                    {
-                        lblScanCount.ForeColor = Color.Yellow;
-                    }
-                    else
-                    {
-                        lblScanCount.ForeColor = Color.Red;
-                    }
-                }
+                if (count == 144) lblScanCount.ForeColor = Color.LightGreen;
+                else if (count % 36 == 0) lblScanCount.ForeColor = Color.Yellow;
+                else lblScanCount.ForeColor = Color.Red;
             }
 
-            //更新今日已掃描數量
             lblScanedBoxCountToday.Text = GetTodayScanCount().ToString();
 
-            //判斷是否可以儲存結果
             if (_tBWeight2.ForeColor == Color.Lime && lblScanCount.ForeColor == Color.LightGreen)
             {
                 btnSaveResult.Enabled = true;
-                //可以儲存結果的話 讓儲存結果的按鈕文字變為紅色與黑色交替閃爍
-                if (btnSaveResult.ForeColor == Color.Red)
-                    btnSaveResult.ForeColor = Color.Black;
-                else
-                    btnSaveResult.ForeColor = Color.Red;
+                btnSaveResult.ForeColor = (btnSaveResult.ForeColor == Color.Red) ? Color.Black : Color.Red;
             }
             else
             {
                 btnSaveResult.Enabled = false;
             }
 
-            //判斷是否可以清除資料
-            if (dataGridView1.RowCount > 0)
-            {
-                btnClear.Enabled = true;
-            }
-            else
-            {
-                btnClear.Enabled = false;
-            }
+            btnClear.Enabled = dataGridView1.RowCount > 0;
         }
 
         static void PlayWarningSound()
         {
-            try
-            {
-                SystemSounds.Exclamation.Play();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error playing warning sound: {ex.Message}");
-            }
+            try { SystemSounds.Exclamation.Play(); }
+            catch (Exception ex) { Console.WriteLine($"Error playing warning sound: {ex.Message}"); }
         }
 
         private void scale_Tick(object sender, EventArgs e)
         {
             _tBWeight2.Text = indata;
-
-            //this.Width = dataGridView1.Width + 35;
-            //this.Height = dataGridView1.Height + 200;
-
-
         }
-
 
         public void RecSerial()
         {
             string portName = "COM1";
-            int baudRate = 9600; // 根據你的設備設置波特率
+            int baudRate = 9600;
 
             bool result = CheckComPortCommunication(portName, baudRate);
             if (result)
             {
-                Console.WriteLine($"{portName} 通訊成功\n");
-
                 try
                 {
-                    // 創建 SerialPort 對象並設置屬性
                     _serialPort = new SerialPort(portName, baudRate, Parity.None, 8, StopBits.One);
-
-                    // 設置資料接收事件處理器
                     _serialPort.DataReceived += new SerialDataReceivedEventHandler(DataReceivedHandler);
-
-                    // 開啟連接
                     _serialPort.Open();
-                    Console.WriteLine("串口已打開，等待資料接收...\n");
-
-                    // 設置標誌為 true，表示繼續接收數據
                     _continue = true;
                 }
                 catch (Exception ex)
@@ -493,28 +394,16 @@ namespace Etica_Scale
             {
                 Console.WriteLine($"{portName} 通訊失敗\n");
             }
-
-
         }
 
         private void DataReceivedHandler(object sender, SerialDataReceivedEventArgs e)
         {
-
             SerialPort sp = (SerialPort)sender;
             try
             {
-                // 使用 ReadLine 來讀取資料
                 indata = sp.ReadLine();
-
-
                 if (indata.Length >= 14)
-                {
-                    indata = indata.Substring(7, 7); // 第8個字符開始，取7個字符
-                    //Console.WriteLine("擷取的資料: " + substring);
-                }
-
-                //Console.WriteLine("收到資料: " + indata);
-
+                    indata = indata.Substring(7, 7);
             }
             catch (Exception ex)
             {
@@ -522,36 +411,22 @@ namespace Etica_Scale
             }
         }
 
-
         static bool CheckComPortCommunication(string portName, int baudRate)
         {
             try
             {
                 using (SerialPort serialPort = new SerialPort(portName, baudRate))
                 {
-                    // 打開串口
                     serialPort.Open();
-
-                    // 檢查是否可寫
                     if (serialPort.IsOpen)
                     {
-                        // 發送數據
-                        //string message = "測試";
-                        //serialPort.WriteLine(message);
-
-                        // 接收數據（這裡假設設備會回應）
                         string response = serialPort.ReadLine();
-
-                        // 檢查接收的數據
                         if (!string.IsNullOrEmpty(response))
                         {
-                            // 關閉串口
                             serialPort.Close();
                             return true;
                         }
                     }
-
-                    // 關閉串口
                     serialPort.Close();
                 }
             }
@@ -559,46 +434,28 @@ namespace Etica_Scale
             {
                 Console.WriteLine($"錯誤: {ex.Message}");
             }
-
             return false;
         }
 
         private void CheckComPort()
         {
-            // 獲取所有可用的 COM 端口
             string[] ports = SerialPort.GetPortNames();
-
-            // 清空 ComboBox
             comboBoxComPorts.Items.Clear();
-
-            // 將可用的 COM 端口添加到 ComboBox
-            foreach (string port in ports)
-            {
-                comboBoxComPorts.Items.Add(port);
-            }
-
-            // 如果有可用的端口，設置第一個端口為預選項
-            if (comboBoxComPorts.Items.Count > 0)
-            {
-                comboBoxComPorts.SelectedIndex = 0;
-            }
+            foreach (string port in ports) comboBoxComPorts.Items.Add(port);
+            if (comboBoxComPorts.Items.Count > 0) comboBoxComPorts.SelectedIndex = 0;
         }
 
         private void change_status()
         {
             if (_btnStart.Text == "Start")
             {
-
                 dataGridView1.Focus();
-
                 _btnStart.Text = "Stop";
-
                 _btnStart.BackColor = Color.FromArgb(255, 128, 255);
 
                 RecSerial();
                 scale.Start();
                 timer2.Start();
-
 
                 _tBCartonNum.Enabled = false;
                 _tBMaxWeight.Enabled = false;
@@ -612,7 +469,6 @@ namespace Etica_Scale
             }
             else
             {
-
                 btnSave.Enabled = true;
                 btnLoad.Enabled = true;
                 _btnCheckComPort.Enabled = true;
@@ -624,7 +480,6 @@ namespace Etica_Scale
                 _tBWoNum.Enabled = true;
                 comboBoxComPorts.Enabled = true;
 
-
                 _btnStart.BackColor = Color.FromArgb(128, 255, 128);
                 _btnStart.Text = "Start";
 
@@ -632,20 +487,13 @@ namespace Etica_Scale
                 timer2.Stop();
 
                 _tBWeight2.Clear();
-
-
-                // 設置標誌為 false，停止接收數據
                 _continue = false;
 
-                // 關閉串口
                 if (_serialPort != null && _serialPort.IsOpen)
-                {
                     _serialPort.Close();
-                    Console.WriteLine("串口已關閉。\n");
-                }
-
             }
         }
+
         private void _btnStart_Click(object sender, EventArgs e)
         {
             change_status();
@@ -653,8 +501,6 @@ namespace Etica_Scale
 
         private void _btnCheckComPort_Click(object sender, EventArgs e)
         {
-
-            //檢查com port
             CheckComPort();
         }
 
@@ -663,18 +509,13 @@ namespace Etica_Scale
             dataGridView1.Focus();
         }
 
-        //測試模式，點擊 textbox_weight2
         private void _tBWeight2_MouseClick(object sender, MouseEventArgs e)
         {
             if (cb_TestMode.Checked)
             {
-
-                long ticks = DateTime.Now.Ticks;
                 test_int++;
-                //dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "test"+ test_int.ToString() , _tBCartonNum.Text, _tBWeight2.Text);
                 dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text);
                 SaveDataGridViewToCsv();
-
             }
         }
 
@@ -683,10 +524,7 @@ namespace Etica_Scale
             test_int = 0;
         }
 
-        private void _tBWeight2_TextChanged(object sender, EventArgs e)
-        {
-
-        }
+        private void _tBWeight2_TextChanged(object sender, EventArgs e) { }
 
         private void button1_Click(object sender, EventArgs e)
         {
@@ -711,15 +549,13 @@ namespace Etica_Scale
         {
             LoadTextBoxesContent();
         }
+
         private int GetTodayScanCount()
         {
             string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
             string filePath = Path.Combine(_tBSavePath.Text, fileName);
 
-            if (!File.Exists(filePath))
-            {
-                return 0;
-            }
+            if (!File.Exists(filePath)) return 0;
 
             try
             {
@@ -730,11 +566,8 @@ namespace Etica_Scale
                 {
                     string[] fields = line.Split(',');
                     if (fields[0] == "Result")
-                    {
                         cartonNumbers.Add(fields[1].Trim());
-                    }
                 }
-
                 return cartonNumbers.Count;
             }
             catch (Exception ex)
@@ -743,5 +576,89 @@ namespace Etica_Scale
                 return 0;
             }
         }
+
+        // ==========================
+        // ★ API 驗證邏輯
+        // ==========================
+        private async Task<(bool ok, List<string> errors, Dictionary<string, string> snapshot)> ValidateSnWithApiAsync(string sn)
+        {
+            // 先以 sn[] 參數呼叫；不行再 fallback sn=
+            string urlBracket = $"{apiBase}/api/finalresults/merge/ws?sn%5B%5D={Uri.EscapeDataString(sn)}";
+            string urlPlain = $"{apiBase}/api/finalresults/merge/ws?sn={Uri.EscapeDataString(sn)}";
+
+            JObject obj = await FetchOneObject(urlBracket);
+            if (obj == null) obj = await FetchOneObject(urlPlain);
+            if (obj == null) throw new Exception("API 回傳為空或非 JSON。");
+
+            string pcba_Result = GetString(obj, "pcba_Result");
+            string cell_Result = GetString(obj, "cell_Result");
+            string ultrasonic_Result = GetString(obj, "ultrasonic_Result");
+            string labpst_CellSN = GetString(obj, "labpst_CellSN");
+            string labchk_Result = GetString(obj, "labchk_Result");
+            string final_Result = GetString(obj, "final_Result");
+            string pdwt_Result = GetString(obj, "pdwt_Result");
+            string gp12_Result = GetString(obj, "gp12_Result");
+
+            var errors = new List<string>();
+            if (!string.Equals(pcba_Result, "Pass", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"pcba_Result 需 Pass，實際為: {Fmt(pcba_Result)}");
+            if (!string.Equals(cell_Result, "OK", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"cell_Result 需 OK，實際為: {Fmt(cell_Result)}");
+            if (!string.Equals(ultrasonic_Result, "OK", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"ultrasonic_Result 需 OK，實際為: {Fmt(ultrasonic_Result)}");
+            if (string.IsNullOrWhiteSpace(labpst_CellSN))
+                errors.Add($"labpst_CellSN 不可為空值，實際為: {Fmt(labpst_CellSN)}");
+            if (!string.Equals(labchk_Result, "OK", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"labchk_Result 需 OK，實際為: {Fmt(labchk_Result)}");
+            if (!string.Equals(final_Result, "OK", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"final_Result 需 OK，實際為: {Fmt(final_Result)}");
+            if (!string.Equals(pdwt_Result, "OK", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"pdwt_Result 需 OK，實際為: {Fmt(pdwt_Result)}");
+            if (!string.Equals(gp12_Result, "Pass", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"gp12_Result 需 Pass，實際為: {Fmt(gp12_Result)}");
+
+            var snapshot = new Dictionary<string, string>
+            {
+                ["pcba_Result"] = pcba_Result,
+                ["cell_Result"] = cell_Result,
+                ["ultrasonic_Result"] = ultrasonic_Result,
+                ["labpst_CellSN"] = labpst_CellSN,
+                ["labchk_Result"] = labchk_Result,
+                ["final_Result"] = final_Result,
+                ["pdwt_Result"] = pdwt_Result,
+                ["gp12_Result"] = gp12_Result
+            };
+
+            return (errors.Count == 0, errors, snapshot);
+        }
+
+        private async Task<JObject> FetchOneObject(string url)
+        {
+            string body = await _http.GetStringAsync(url);
+            string trimmed = body?.Trim();
+
+            // 診斷檔：最後一次呼叫的 URL 與 JSON
+            try
+            {
+                File.WriteAllText(Path.Combine(Application.StartupPath, "api_last_url.txt"), url, Encoding.UTF8);
+                File.WriteAllText(Path.Combine(Application.StartupPath, "api_last.json"), trimmed ?? "", Encoding.UTF8);
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("<")) return null;
+
+            JToken token = JToken.Parse(trimmed);
+            if (token is JObject o) return o;
+            if (token is JArray a && a.Count > 0 && a[0] is JObject o2) return o2;
+            return null;
+        }
+
+        private static string GetString(JObject obj, string key)
+        {
+            var t = obj[key];
+            return (t == null || t.Type == JTokenType.Null) ? null : t.ToString();
+        }
+
+        private static string Fmt(string v) => string.IsNullOrEmpty(v) ? "空字串/NULL" : v;
     }
 }

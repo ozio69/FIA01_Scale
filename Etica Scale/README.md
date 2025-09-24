@@ -1,0 +1,10 @@
+V1.0.1<br>
+新增各工站檢查條件<br>
+pcba_Result：Pass<br>
+cell_Result：OK<br>
+ultrasonic_Result：OK<br>
+labpst_CellSN：不可以是空值 null<br>
+labchk_Result：OK<br>
+final_Result：OK<br>
+pdwt_Result：OK<br>
+gp12_Result：Pass<br>
