@@ -12,8 +12,9 @@ using System.IO;
 using System.Media;
 using System.IO.Ports;
 using System.Text.RegularExpressions;
-using System.Net.Http;             
-using Newtonsoft.Json.Linq;        
+using System.Net.Http;
+using Newtonsoft.Json.Linq;
+using System.Threading; // NEW: for SemaphoreSlim
 
 namespace Etica_Scale
 {
@@ -31,12 +32,28 @@ namespace Etica_Scale
 
         // API 相關
         private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        private string apiBase = "http://192.168.28.37:8800"; 
+        private string apiBase = "http://192.168.28.37:8800";
+
+        // ==========================
+        // NEW: 併發防護 / 防抖 / 工作階段去重
+        // ==========================
+        private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1); // NEW: 序列化整段掃碼流程
+        private volatile bool _isScanning = false;                           // NEW: reentrancy 雙保險
+        private readonly HashSet<string> _snInSession = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // NEW: 畫面期間已加入的 SN
+        private string _lastScanValue = null;                                // NEW: 防抖
+        private DateTime _lastScanTimeUtc = DateTime.MinValue;               // NEW: 防抖
+        private const int ScanDebounceMs = 250;                               // NEW: 防抖時間窗(毫秒)
+
+        // NEW: 檔案層鎖，避免讀寫競態（同一行程內）
+        private readonly object _fileLock = new object();
+
+        // NEW: DataGridView SN 欄位索引（預設第 3 欄：0=DateTime,1=WoNum,2=SN,3=Carton）
+        private int _snColumnIndex = 2;
 
         public Form1()
         {
             InitializeComponent();
-            
+
             this.KeyPreview = true;
             barcode = new StringBuilder();
         }
@@ -47,6 +64,17 @@ namespace Etica_Scale
             dataGridView1.DefaultCellStyle.Font = new Font(dataGridView1.Font.FontFamily, 8F);
             dataGridView1.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             SetDataGridViewColumnAlignment(DataGridViewContentAlignment.MiddleCenter);
+
+            // NEW: 嘗試以欄位名稱或標題自動判定 SN 欄位索引
+            for (int i = 0; i < dataGridView1.Columns.Count; i++)
+            {
+                var col = dataGridView1.Columns[i];
+                if (string.Equals(col.Name, "_dgvSn", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(col.HeaderText, "SN", StringComparison.OrdinalIgnoreCase))
+                {
+                    _snColumnIndex = i; break;
+                }
+            }
 
             CheckComPort();        // 檢查 COM
             LoadTextBoxesContent();// 讀設定
@@ -74,7 +102,23 @@ namespace Etica_Scale
             _date_time = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
             label1.Text = _date_time;
         }
-                
+
+        // NEW: 防抖方法
+        private bool ShouldIgnoreBurst(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            var now = DateTime.UtcNow;
+            if (_lastScanValue != null &&
+                string.Equals(_lastScanValue, value, StringComparison.OrdinalIgnoreCase) &&
+                (now - _lastScanTimeUtc).TotalMilliseconds <= ScanDebounceMs)
+            {
+                return true;
+            }
+            _lastScanValue = value;
+            _lastScanTimeUtc = now;
+            return false;
+        }
+
         private async void Form1_KeyPress(object sender, KeyPressEventArgs e)
         {
             if (e.KeyChar != (char)Keys.Enter)
@@ -91,51 +135,73 @@ namespace Etica_Scale
                     // 偵測是否字元重複（AABBCC…）
                     string barcodeValue = FixDoubleScanIfNeeded(raw).Trim();
 
-                    // 基本欄位不可空
-                    if (string.IsNullOrWhiteSpace(_tBCartonNum.Text) || string.IsNullOrWhiteSpace(_tBWoNum.Text))
-                    {
-                        MessageBox.Show("工號 / 箱號不可為空!");
-                        return;
-                    }
+                    // NEW: 防抖，避免極短時間內相同值重送
+                    if (ShouldIgnoreBurst(barcodeValue)) return;
 
-                    // 檢查是否重複或格式不符
-                    string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
-                    string filePath = Path.Combine(_tBSavePath.Text, fileName);
-                    if (BarcodeExistsInDataGridView(barcodeValue))
-                        return;
-                    if (!IsValidSerialNumber(barcodeValue))
-                    {
-                        MessageBox.Show("序號格式不符。");
-                        return;
-                    }
-                    if (CheckIfCsvContainsValue(filePath, barcodeValue))
-                        return;
-
-                    // 呼叫 API
+                    // NEW: 進入序列化區段，避免 await 期間第二次進入
+                    await _scanGate.WaitAsync().ConfigureAwait(true);
                     try
                     {
-                        var (ok, errors, _) = await ValidateSnWithApiAsync(barcodeValue);
-                        if (!ok)
+                        if (_isScanning) return; // NEW: 雙保險
+                        _isScanning = true;
+
+                        // 基本欄位不可空
+                        if (string.IsNullOrWhiteSpace(_tBCartonNum.Text) || string.IsNullOrWhiteSpace(_tBWoNum.Text))
                         {
-                            string msg = "以下檢核未通過：\n" + string.Join("\n", errors.Select(s => "• " + s));
-                            MessageBox.Show(msg, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show("工號 / 箱號不可為空!");
+                            return;
+                        }
+
+                        // NEW: 本批次畫面期間 SN 去重（早於 DataGridView 檢查）
+                        if (_snInSession.Contains(barcodeValue)) return;
+
+                        // 檢查是否重複或格式不符
+                        string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
+                        string filePath = Path.Combine(_tBSavePath.Text, fileName);
+                        if (BarcodeExistsInDataGridView(barcodeValue))
+                            return;
+                        if (!IsValidSerialNumber(barcodeValue))
+                        {
+                            MessageBox.Show("序號格式不符。");
+                            return;
+                        }
+                        if (CheckIfCsvContainsValue(filePath, barcodeValue))
+                            return;
+
+                        // 呼叫 API
+                        try
+                        {
+                            var (ok, errors, _) = await ValidateSnWithApiAsync(barcodeValue).ConfigureAwait(true);
+                            if (!ok)
+                            {
+                                string msg = "以下檢核未通過：\n" + string.Join("\n", errors.Select(s => "• " + s));
+                                MessageBox.Show(msg, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                PlayWarningSound();
+                                return;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show("查詢 API 發生錯誤：\n" + ex.Message, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             PlayWarningSound();
                             return;
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show("查詢 API 發生錯誤：\n" + ex.Message, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        PlayWarningSound();
-                        return;
-                    }
 
-                    // 全部通過才加入資料列
-                    dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
+                        // 全部通過才加入資料列
+                        dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, barcodeValue, _tBCartonNum.Text);
+
+                        // NEW: 記錄工作階段 SN
+                        _snInSession.Add(barcodeValue);
+                    }
+                    finally
+                    {
+                        _isScanning = false;    // NEW
+                        _scanGate.Release();    // NEW
+                    }
                 }
             }
         }
-        
+
         private void Form1_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {
             if (e.KeyCode == Keys.Enter) e.IsInputKey = true;
@@ -169,13 +235,27 @@ namespace Etica_Scale
 
         private bool BarcodeExistsInDataGridView(string barcodeValue)
         {
-            foreach (DataGridViewRow row in dataGridView1.Rows)
+            // NEW: 以欄位索引為主，若異常則 fallback 全欄掃描
+            if (_snColumnIndex >= 0 && _snColumnIndex < dataGridView1.Columns.Count)
             {
-                if (row.Cells["_dgvSn"].Value != null &&
-                    row.Cells["_dgvSn"].Value.ToString() == barcodeValue)
-                    return true;
+                foreach (DataGridViewRow row in dataGridView1.Rows)
+                {
+                    var val = row.Cells[_snColumnIndex].Value;
+                    if (val != null && val.ToString() == barcodeValue) return true;
+                }
+                return false;
             }
-            return false;
+            else
+            {
+                foreach (DataGridViewRow row in dataGridView1.Rows)
+                {
+                    foreach (DataGridViewCell cell in row.Cells)
+                    {
+                        if (cell.Value != null && cell.Value.ToString() == barcodeValue) return true;
+                    }
+                }
+                return false;
+            }
         }
 
         private void SetDataGridViewColumnAlignment(DataGridViewContentAlignment alignment)
@@ -267,7 +347,7 @@ namespace Etica_Scale
 
                 foreach (DataGridViewRow row in dataGridView1.Rows)
                 {
-                    object dgvSnValue = row.Cells["_dgvSn"].Value;
+                    object dgvSnValue = row.Cells[_snColumnIndex].Value; // CHG: 使用索引
                     if (dgvSnValue != null)
                     {
                         StringBuilder rowData = new StringBuilder();
@@ -280,7 +360,7 @@ namespace Etica_Scale
                         csvContent.AppendLine(rowData.ToString());
                     }
                 }
-                
+
                 string result = (float.TryParse(_tBWeight2.Text, out var w) &&
                                  float.TryParse(_tBMinWeight.Text, out var min) &&
                                  float.TryParse(_tBMaxWeight.Text, out var max) &&
@@ -289,7 +369,10 @@ namespace Etica_Scale
                 string currentDateTime = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss");
                 csvContent.AppendLine($"Result,{currentDateTime},{_tBWoNum.Text},{_tBCartonNum.Text},{_tBMaxWeight.Text},{_tBMinWeight.Text},{_tBWeight2.Text},{result}");
 
-                File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
+                lock (_fileLock) // NEW: 避免併發寫入
+                {
+                    File.AppendAllText(filePath, csvContent.ToString(), Encoding.UTF8);
+                }
             }
             catch (Exception ex)
             {
@@ -301,11 +384,15 @@ namespace Etica_Scale
         {
             if (File.Exists(filePath))
             {
-                string[] lines = File.ReadAllLines(filePath);
+                string[] lines;
+                lock (_fileLock) // NEW: 避免與寫入競態
+                {
+                    lines = File.ReadAllLines(filePath);
+                }
                 foreach (string line in lines)
                 {
                     string[] fields = line.Split(',');
-                    // "Map,DateTime,WoNum,SN,Carton" → SN 在欄位 3
+                    // "Map,DateTime,WoNum,SN,Carton" → SN 在欄位 3（以 Map 行推估）；但我們只查 Result/Map 的通用方式：找出包含 SN 欄位的行
                     if (fields.Length > 3 && fields[3].Trim() == valueToCheck)
                         return true;
                 }
@@ -514,7 +601,20 @@ namespace Etica_Scale
             if (cb_TestMode.Checked)
             {
                 test_int++;
-                dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, "test" + test_int.ToString(), _tBCartonNum.Text);
+                // CHG: 測試模式也走相同檢查與加入流程，避免繞過
+                string testSn = "test" + test_int.ToString();
+                // 防抖不適用手動點擊，但仍可利用 session 去重
+                if (_snInSession.Contains(testSn)) return;
+
+                // 檢查檔案與畫面層
+                string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
+                string filePath = Path.Combine(_tBSavePath.Text, fileName);
+                if (BarcodeExistsInDataGridView(testSn)) return;
+                if (CheckIfCsvContainsValue(filePath, testSn)) return;
+
+                dataGridView1.Rows.Add(_date_time, _tBWoNum.Text, testSn, _tBCartonNum.Text);
+                _snInSession.Add(testSn);
+
                 SaveDataGridViewToCsv();
             }
         }
@@ -535,6 +635,7 @@ namespace Etica_Scale
         {
             SaveDataGridViewToCsv();
             dataGridView1.Rows.Clear();
+            _snInSession.Clear(); // NEW: 換批次清空
             change_status();
             _tBCartonNum.Text = "";
         }
@@ -543,6 +644,7 @@ namespace Etica_Scale
         {
             _tBCartonNum.Text = "";
             dataGridView1.Rows.Clear();
+            _snInSession.Clear(); // NEW: 清空畫面時清空 session SN
         }
 
         private void tmUpdateConfig_Tick(object sender, EventArgs e)
@@ -560,13 +662,18 @@ namespace Etica_Scale
             try
             {
                 var cartonNumbers = new HashSet<string>();
-                string[] lines = File.ReadAllLines(filePath);
+                string[] lines;
+                lock (_fileLock) // NEW: 與寫入對齊
+                {
+                    lines = File.ReadAllLines(filePath);
+                }
 
                 foreach (string line in lines)
                 {
                     string[] fields = line.Split(',');
-                    if (fields[0] == "Result")
-                        cartonNumbers.Add(fields[1].Trim());
+                    // 修正：Result 行格式為 Result,DateTime,WoNum,Carton,... → Carton 在 index 3
+                    if (fields.Length > 3 && fields[0] == "Result")
+                        cartonNumbers.Add(fields[3].Trim());
                 }
                 return cartonNumbers.Count;
             }
