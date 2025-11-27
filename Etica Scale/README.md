@@ -1,3 +1,21 @@
+V1.0.7<br>
+修改 Warning音效<br>
+音效檔案放在程式目錄下的 sounds 資料夾內<br>
+
+V1.0.6<br>
+裝箱成品允許差距: ±7天
+
+V1.0.7<br>
+修正音效播放問題<br>
+
+V1.0.6<br>
+新增故障音效<br>
+
+V1.0.5<br>
+新增成品序號檢查功能<br>
+若掃碼發現序號已存在，<br>
+跳告警通知該序號已在xxx箱<br>
+
 V1.0.4<br>
 整箱成品不可超過3天<br>
 以dgv視窗中第一筆成品生產日期為準，新增成品生產日期檢查功能<br>
@@ -19,3 +37,7 @@ labchk_Result：OK<br>
 final_Result：OK<br>
 pdwt_Result：OK<br>
 gp12_Result：Pass<br>
+
+箱號範例：SE25A16007
+SE固定, YY為年, 例如24代表2024, M為月份, 1月為1, 10月為A, DD為天,
+XXX為流水號(001~ZZZ)

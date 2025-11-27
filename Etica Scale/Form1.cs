@@ -15,13 +15,13 @@ using System.Text.RegularExpressions;
 using System.Net.Http;
 using Newtonsoft.Json.Linq;
 using System.Threading; // for SemaphoreSlim
-
 namespace Etica_Scale
 {
     public partial class Form1 : Form
     {
         private SerialPort _serialPort;
         private bool _continue;
+        private SoundPlayer _warnPlayer;
 
         string _date_time = "";
         private StringBuilder barcode;
@@ -29,6 +29,9 @@ namespace Etica_Scale
 
         string indata;
         int test_int = 0;
+
+        // 防止警告音效短時間內被連續觸發
+        private DateTime _lastWarnTime = DateTime.MinValue;
 
         // API 相關
         private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
@@ -42,7 +45,7 @@ namespace Etica_Scale
         private readonly HashSet<string> _snInSession = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // 畫面期間已加入的 SN
         private string _lastScanValue = null;                                // 防抖
         private DateTime _lastScanTimeUtc = DateTime.MinValue;               // 防抖
-        private const int ScanDebounceMs = 250;                               // 防抖時間窗(毫秒)
+        private const int ScanDebounceMs = 250;                              // 防抖時間窗(毫秒)
 
         // 檔案層鎖，避免讀寫競態（同一行程內）
         private readonly object _fileLock = new object();
@@ -87,6 +90,17 @@ namespace Etica_Scale
 
             CheckComPort();        // 檢查 COM
             LoadTextBoxesContent();// 讀設定（在最後會初始化 _testSn）
+
+            try
+            {
+                string soundPath = Path.Combine(Application.StartupPath, "sound", "warning.wav");
+                if (File.Exists(soundPath))
+                {
+                    _warnPlayer = new SoundPlayer(soundPath);
+                    _warnPlayer.Load();   // 預先載入
+                }
+            }
+            catch { }
         }
 
         private void bt_save_path_Click(object sender, EventArgs e)
@@ -157,13 +171,13 @@ namespace Etica_Scale
             {
                 if (!IsValidCartonNumber(s))
                 {
+                    PlayWarningSound();
                     MessageBox.Show(
                         "箱號格式不符規則。\n\n範例：SE25A16007",
                         "箱號格式異常",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning
                     );
-                    PlayWarningSound();
                     _tBCartonNum.Clear();
                     _tBCartonNum.Focus();
                     return false;
@@ -194,13 +208,13 @@ namespace Etica_Scale
             }
             if (s.Length != 10 || !IsValidCartonNumber(s))
             {
+                //PlayWarningSound();
                 MessageBox.Show(
                     "箱號需為 10 碼並符合 SEYYMDDXXX 規則。\n\n範例：SE25A16007",
                     "箱號格式異常",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning
                 );
-                PlayWarningSound();
                 _tBCartonNum.Focus();
                 return false;
             }
@@ -273,7 +287,7 @@ namespace Etica_Scale
             return true;
         }
 
-        // === 生產日期 ±3 天檢查 ===
+        // === 生產日期 ±7 天檢查 ===
         // 基準日 = dataGridView1 第一列的SN所解析出的生產日
         private bool CheckProdDateWithinRangeAgainstGrid(DateTime newProdDate, out string errorMsg)
         {
@@ -303,13 +317,13 @@ namespace Etica_Scale
             }
 
             double diffDaysAbs = Math.Abs((newProdDate - baseProdDate).TotalDays);
-            if (diffDaysAbs > 3.0)
+            if (diffDaysAbs > 7.0)
             {
                 errorMsg =
                     "生產日期超出允許範圍。\n" +
                     $"第一筆：{baseProdDate:yyyy-MM-dd}\n" +
                     $"本筆：{newProdDate:yyyy-MM-dd}\n" +
-                    $"允許差距：±3天";
+                    $"允許差距：±7天";
                 return false;
             }
 
@@ -338,6 +352,9 @@ namespace Etica_Scale
                     // 修正可能的雙重掃碼 (AABB...→AB...)
                     string barcodeValue = FixDoubleScanIfNeeded(raw).Trim();
 
+                    // 從整串掃碼內容中抽出真正的 SN 主體（排除前後雜訊）
+                    barcodeValue = ExtractSerialCore(barcodeValue);
+
                     // 防抖，避免極短時間內相同值重送
                     if (ShouldIgnoreBurst(barcodeValue)) return;
 
@@ -359,16 +376,16 @@ namespace Etica_Scale
                         // 解析本筆 SN 生產日期
                         if (!TryParseSnInfo(barcodeValue, out DateTime newProdDate, out char shipCode, out string parseErr))
                         {
-                            MessageBox.Show(parseErr, "序號解析失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             PlayWarningSound();
+                            MessageBox.Show(parseErr, "序號解析失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
 
-                        // 檢查生產日是否與畫面第一筆 ±3 天內
+                        // 檢查生產日是否與畫面第一筆 ±7 天內
                         if (!CheckProdDateWithinRangeAgainstGrid(newProdDate, out string rangeErr))
                         {
-                            MessageBox.Show(rangeErr, "生產日異常", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             PlayWarningSound();
+                            MessageBox.Show(rangeErr, "生產日異常", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
 
@@ -379,6 +396,7 @@ namespace Etica_Scale
                         string fileName = DateTime.Now.ToString("yyyyMMdd") + ".txt";
                         string filePath = Path.Combine(_tBSavePath.Text, fileName);
 
+                        // 1. 先查畫面上的 dgv
                         if (BarcodeExistsInDataGridView(barcodeValue))
                             return;
 
@@ -388,14 +406,30 @@ namespace Etica_Scale
                             return;
                         }
 
-                        if (CheckIfCsvContainsValue(filePath, barcodeValue))
-                            return;
-
-                        // 測試樣品碼攔截（於呼叫 API 前最省成本）
+                        // 2. 測試樣品碼攔截（於呼叫 API 前最省成本）
                         if (IsTestSampleSn(barcodeValue))
                         {
-                            MessageBox.Show("偵測到『測試樣品序號』，已中止加入清單。", "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             PlayWarningSound();
+                            MessageBox.Show("偵測到『測試樣品序號』，已中止加入清單。", "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        // 3. 再檢查今天 txt 檔 (SavePath\yyyyMMdd.txt)
+                        //if (CheckIfCsvContainsValue(filePath, barcodeValue))
+                        //    return;
+
+                        // 4. 最後才去 C:\shopfloor 找歷史資料
+                        if (CheckShopfloorForDuplicateSN(barcodeValue, out string foundFile, out string foundCarton))
+                        {
+                            PlayWarningSound();
+                            MessageBox.Show(
+                                $"此序號已存在於歷史資料：\n\n" +
+                                $"檔案：{foundFile}\n" +
+                                $"箱號：{foundCarton}\n\n" +
+                                $"請勿重複使用。",
+                                "序號已存在",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Warning
+                            );
                             return;
                         }
 
@@ -405,22 +439,22 @@ namespace Etica_Scale
                             var (ok, errors, _) = await ValidateSnWithApiAsync(barcodeValue).ConfigureAwait(true);
                             if (!ok)
                             {
-                                string msg = "以下檢核未通過：\n" +
+                                string msg = "以下工站未通過：\n" +
                                              string.Join("\n", errors.Select(s => "• " + s));
-                                MessageBox.Show(msg, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 PlayWarningSound();
+                                MessageBox.Show(msg, "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                                 return;
                             }
                         }
                         catch (Exception ex)
                         {
+                            PlayWarningSound();
                             MessageBox.Show(
-                                "查詢 API 發生錯誤：\n" + ex.Message,
+                                "查詢 API 發生錯誤：" + Environment.NewLine + ex.Message,
                                 "告警",
                                 MessageBoxButtons.OK,
                                 MessageBoxIcon.Warning
                             );
-                            PlayWarningSound();
                             return;
                         }
 
@@ -451,10 +485,17 @@ namespace Etica_Scale
 
         public static bool IsValidSerialNumber(string input)
         {
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+
+            // 先抽出真正的 SN 主體
+            string s = ExtractSerialCore(input);
+
             // 嚴格格式：六段，固定長度，只含英數字
             string pattern = @"^[A-Za-z0-9]{10}-[A-Za-z0-9]{15}-[A-Za-z0-9]{1}-[A-Za-z0-9]{11}-[A-Za-z0-9]{8}-[A-Za-z0-9]{9}$";
-            return Regex.IsMatch(input, pattern);
+            return Regex.IsMatch(s, pattern);
         }
+
 
         // 修正「雙重掃碼」(AABBCC → ABC)
         private static string FixDoubleScanIfNeeded(string s)
@@ -712,6 +753,7 @@ namespace Etica_Scale
 
         private void tmCheckWeight_Tick(object sender, EventArgs e)
         {
+            // 依量測重量決定顏色，只有顏色從非紅/非黃切換成紅/黃時才播放一次警告音
             if (double.TryParse(_tBWeight2.Text, out double currentWeight))
             {
                 if (double.TryParse(_tBMaxWeight.Text, out double upperLimit) &&
@@ -719,11 +761,27 @@ namespace Etica_Scale
                 {
                     if (currentWeight > upperLimit)
                     {
-                        _tBWeight2.ForeColor = Color.Red; PlayWarningSound(); PlayWarningSound();
+                        if (_tBWeight2.ForeColor != Color.Red)
+                        {
+                            _tBWeight2.ForeColor = Color.Red;
+                            PlayWarningSound();
+                        }
+                        else
+                        {
+                            _tBWeight2.ForeColor = Color.Red;
+                        }
                     }
                     else if (currentWeight < lowerLimit)
                     {
-                        _tBWeight2.ForeColor = Color.Yellow; PlayWarningSound(); PlayWarningSound();
+                        if (_tBWeight2.ForeColor != Color.Yellow)
+                        {
+                            _tBWeight2.ForeColor = Color.Yellow;
+                            PlayWarningSound();
+                        }
+                        else
+                        {
+                            _tBWeight2.ForeColor = Color.Yellow;
+                        }
                     }
                     else
                     {
@@ -756,10 +814,25 @@ namespace Etica_Scale
             btnClear.Enabled = dataGridView1.RowCount > 0;
         }
 
-        static void PlayWarningSound()
+        private void PlayWarningSound()
         {
-            try { SystemSounds.Exclamation.Play(); }
-            catch (Exception ex) { Console.WriteLine($"Error playing warning sound: {ex.Message}"); }
+            try
+            {
+                // 防止短時間內重複觸發導致音效一直從頭被打斷
+                if ((DateTime.Now - _lastWarnTime).TotalMilliseconds < 800)
+                    return;
+
+                _lastWarnTime = DateTime.Now;
+
+                if (_warnPlayer != null)
+                    _warnPlayer.Play();
+                else
+                    SystemSounds.Beep.Play();
+            }
+            catch
+            {
+                SystemSounds.Beep.Play();
+            }
         }
 
         private void scale_Tick(object sender, EventArgs e)
@@ -927,8 +1000,8 @@ namespace Etica_Scale
                 // 測試模式也尊重樣品序號清單（若 testSn 剛好在清單中也不加入）
                 if (IsTestSampleSn(testSn))
                 {
-                    MessageBox.Show("偵測到『測試樣品序號』，已中止加入清單。", "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     PlayWarningSound();
+                    MessageBox.Show("偵測到『測試樣品序號』，已中止加入清單。", "告警", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -1028,21 +1101,21 @@ namespace Etica_Scale
 
             var errors = new List<string>();
             if (!string.Equals(pcba_Result, "Pass", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"pcba_Result 需 Pass，實際為: {Fmt(pcba_Result)}");
+                errors.Add($"PCBA 測試 NG 或 未測試，測試結果為: {Fmt(pcba_Result)}");
             if (!string.Equals(cell_Result, "OK", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"cell_Result 需 OK，實際為: {Fmt(cell_Result)}");
+                errors.Add($"電芯 測試 NG 或 未測試，測試結果為: {Fmt(cell_Result)}");
             if (!string.Equals(ultrasonic_Result, "OK", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"ultrasonic_Result 需 OK，實際為: {Fmt(ultrasonic_Result)}");
+                errors.Add($"超音波 測試 NG 或 未測試，測試結果為: {Fmt(ultrasonic_Result)}");
             if (string.IsNullOrWhiteSpace(labpst_CellSN))
-                errors.Add($"labpst_CellSN 不可為空值，實際為: {Fmt(labpst_CellSN)}");
+                errors.Add($"貼標機 測試 NG 或 未測試，測試結果為: {Fmt(labpst_CellSN)}");
             if (!string.Equals(labchk_Result, "OK", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"labchk_Result 需 OK，實際為: {Fmt(labchk_Result)}");
+                errors.Add($"標籤檢查 測試 NG 或 未測試，測試結果為: {Fmt(labchk_Result)}");
             if (!string.Equals(final_Result, "OK", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"final_Result 需 OK，實際為: {Fmt(final_Result)}");
+                errors.Add($"成品測試 測試 NG 或 未測試，測試結果為: {Fmt(final_Result)}");
             if (!string.Equals(pdwt_Result, "OK", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"pdwt_Result 需 OK，實際為: {Fmt(pdwt_Result)}");
+                errors.Add($"單體秤重 測試 NG 或 未測試，測試結果為: {Fmt(pdwt_Result)}");
             if (!string.Equals(gp12_Result, "Pass", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"gp12_Result 需 Pass，實際為: {Fmt(gp12_Result)}");
+                errors.Add($"GP12 測試 NG 或 未測試，測試結果為: {Fmt(gp12_Result)}");
 
             var snapshot = new Dictionary<string, string>
             {
@@ -1078,6 +1151,112 @@ namespace Etica_Scale
             if (token is JObject o) return o;
             if (token is JArray a && a.Count > 0 && a[0] is JObject o2) return o2;
             return null;
+        }
+
+        /// <summary>
+        /// 檢查指定 SN 是否已存在於 C:\shopfloor 的任何 .txt 檔中
+        /// 比對邏輯：最後兩段（日期 + 流水碼）一致即視為重複
+        /// </summary>
+        private bool CheckShopfloorForDuplicateSN(string sn, out string foundFile, out string foundCarton)
+        {
+            foundFile = null;
+            foundCarton = null;
+
+            string folder = @"C:\shopfloor";
+            if (!Directory.Exists(folder))
+                return false;
+
+            // 取掃碼 SN 末兩段，例如：20112025-E10000036
+            string snTrim = (sn ?? string.Empty).Trim();
+            string[] parts = snTrim.Split('-');
+            if (parts.Length < 6)
+                return false;
+
+            string scanDate = parts[4].Trim();
+            string scanSeq = parts[5].Trim();
+            string scanKey = $"{scanDate}-{scanSeq}";  // 比對 key
+
+            foreach (var file in Directory.GetFiles(folder, "*.txt"))
+            {
+                string[] lines;
+                try
+                {
+                    lines = File.ReadAllLines(file, Encoding.UTF8);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (string line in lines)
+                {
+                    if (!line.StartsWith("Map", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var fields = line.Split(',');
+                    if (fields.Length < 5)
+                        continue;
+
+                    // Map,Datetime,WoNum,SN,Carton
+                    string mapSN = (fields[3] ?? string.Empty).Trim();
+                    string[] mapParts = mapSN.Split('-');
+
+                    if (mapParts.Length < 6)
+                        continue;
+
+                    string mapDate = mapParts[4].Trim();
+                    string mapSeq = mapParts[5].Trim();
+                    string mapKey = $"{mapDate}-{mapSeq}";
+
+                    // 比對最後兩段（日期 + 流水碼）
+                    if (string.Equals(mapKey, scanKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundFile = Path.GetFileName(file);
+                        foundCarton = (fields[4] ?? string.Empty).Trim();
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+        // 移除所有可能的奇怪空白 / 控制碼（掃碼槍尾碼）
+        private static string RemoveWeirdSpaces(string input)
+        {
+            if (string.IsNullOrEmpty(input))
+                return input;
+
+            // 全面排除：所有控制碼、不可見字元、Zero-width、Nbsp
+            return new string(input.Where(ch =>
+                !char.IsControl(ch) &&               // 控制碼
+                ch != '\u00A0' &&                    // non-breaking space
+                ch != '\u2000' && ch != '\u2001' &&
+                ch != '\u2002' && ch != '\u2003' &&
+                ch != '\u2004' && ch != '\u2005' &&
+                ch != '\u2006' && ch != '\u2007' &&
+                ch != '\u2008' && ch != '\u2009' &&
+                ch != '\u200A' &&                   // thin spaces (一整串)
+                ch != '\u200B' &&                   // zero-width space
+                ch != '\uFEFF'                      // BOM
+            ).ToArray());
+        }
+
+        // 從掃碼字串中抽出真正的 SN 主體
+        private static string ExtractSerialCore(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return input;
+
+            // 去掉所有奇怪的空白字元與掃碼槍尾碼垃圾
+            string s = RemoveWeirdSpaces(input).Trim();
+
+            // 嘗試在整串字元中找到符合 6 段格式的序號
+            var m = Regex.Match(
+                s,
+                @"[A-Za-z0-9]{10}-[A-Za-z0-9]{15}-[A-Za-z0-9]{1}-[A-Za-z0-9]{11}-[A-Za-z0-9]{8}-[A-Za-z0-9]{9}"
+            );
+
+            return m.Success ? m.Value : s;
         }
 
         private static string GetString(JObject obj, string key)
