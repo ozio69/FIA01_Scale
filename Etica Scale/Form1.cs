@@ -508,7 +508,7 @@ namespace Etica_Scale
                         if (_tBWeight2.ForeColor != Color.Red)
                         {
                             _tBWeight2.ForeColor = Color.Red;
-                            PlayWarningSound();
+                            //PlayWarningSound();
                         }
                         else
                         {
@@ -520,7 +520,7 @@ namespace Etica_Scale
                         if (_tBWeight2.ForeColor != Color.Yellow)
                         {
                             _tBWeight2.ForeColor = Color.Yellow;
-                            PlayWarningSound();
+                            //PlayWarningSound();
                         }
                         else
                         {
