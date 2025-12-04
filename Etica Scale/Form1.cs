@@ -246,18 +246,18 @@ namespace Etica_Scale
                         }
 
                         // === 與畫面第一筆的生產日做 ±7 天比對 ===
-                        DateTime? baseProdDate = GetBaseProdDateFromGrid();
-                        if (baseProdDate.HasValue)
-                        {
-                            if (!SnRuleEngine.IsProdDateWithinRange(
-                                    baseProdDate.Value, newProdDate, 7, out string rangeErr))
-                            {
-                                PlayWarningSound();
-                                MessageBox.Show(rangeErr, "生產日異常",
-                                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                return;
-                            }
-                        }
+                        //DateTime? baseProdDate = GetBaseProdDateFromGrid();
+                        //if (baseProdDate.HasValue)
+                        //{
+                        //    if (!SnRuleEngine.IsProdDateWithinRange(
+                        //            baseProdDate.Value, newProdDate, 7, out string rangeErr))
+                        //    {
+                        //        PlayWarningSound();
+                        //        MessageBox.Show(rangeErr, "生產日異常",
+                        //                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        //        return;
+                        //    }
+                        //}
 
                         if (_snInSession.Contains(barcodeValue)) return;
 
