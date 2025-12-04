@@ -68,6 +68,7 @@
             this.tmUpdateConfig = new System.Windows.Forms.Timer(this.components);
             this.label7 = new System.Windows.Forms.Label();
             this.lblScanedBoxCountToday = new System.Windows.Forms.Label();
+            this.btnPackagingWeight = new System.Windows.Forms.Button();
             this.tabControl1.SuspendLayout();
             this.tabPage1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dataGridView1)).BeginInit();
@@ -417,7 +418,7 @@
             // btnSaveResult
             // 
             this.btnSaveResult.Font = new System.Drawing.Font("新細明體", 14.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.btnSaveResult.Location = new System.Drawing.Point(772, 254);
+            this.btnSaveResult.Location = new System.Drawing.Point(777, 311);
             this.btnSaveResult.Name = "btnSaveResult";
             this.btnSaveResult.Size = new System.Drawing.Size(111, 55);
             this.btnSaveResult.TabIndex = 20;
@@ -465,11 +466,23 @@
             this.lblScanedBoxCountToday.TabIndex = 23;
             this.lblScanedBoxCountToday.Text = "0";
             // 
+            // btnPackagingWeight
+            // 
+            this.btnPackagingWeight.Font = new System.Drawing.Font("新細明體", 14.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.btnPackagingWeight.Location = new System.Drawing.Point(777, 240);
+            this.btnPackagingWeight.Name = "btnPackagingWeight";
+            this.btnPackagingWeight.Size = new System.Drawing.Size(111, 55);
+            this.btnPackagingWeight.TabIndex = 24;
+            this.btnPackagingWeight.Text = "包材重量";
+            this.btnPackagingWeight.UseVisualStyleBackColor = true;
+            this.btnPackagingWeight.Click += new System.EventHandler(this.btnPackagingWeight_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(945, 563);
+            this.Controls.Add(this.btnPackagingWeight);
             this.Controls.Add(this.btnClear);
             this.Controls.Add(this.lblScanedBoxCountToday);
             this.Controls.Add(this.label7);
@@ -487,7 +500,7 @@
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Margin = new System.Windows.Forms.Padding(2);
             this.Name = "Form1";
-            this.Text = "Etica Scale V1.1.1";
+            this.Text = "Etica Scale V1.1.3";
             this.Load += new System.EventHandler(this.Form1_Load);
             this.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.Form1_KeyPress);
             this.PreviewKeyDown += new System.Windows.Forms.PreviewKeyDownEventHandler(this.Form1_PreviewKeyDown);
@@ -540,6 +553,7 @@
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvWoNum;
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvSn;
         private System.Windows.Forms.DataGridViewTextBoxColumn _dgvCartonNum;
+        private System.Windows.Forms.Button btnPackagingWeight;
     }
 }
 

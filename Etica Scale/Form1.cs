@@ -49,6 +49,11 @@ namespace Etica_Scale
         // ==========================
         private string _testSnPath;              // ini 設定 or 預設路徑
         private TestSnService _testSnService;    // 封裝清單 + 監看
+        // 144 pcs 成品平均總重量 (kg) —— 暫定 10.468kg
+        private const double ExpectedFullProductWeightKg = 10.468;
+
+        // 本箱包材重量(kg)，由 [包材重量] 按鈕記錄
+        private double? _packagingWeightKg;
 
         public Form1()
         {
@@ -212,6 +217,19 @@ namespace Etica_Scale
 
                     if (!PrecheckCartonForScan()) return;
 
+                    // 先記錄包材重量
+                    if (_packagingWeightKg == null)
+                    {
+                        PlayWarningSound();
+                        MessageBox.Show(
+                            "請先將所有包材放上磅秤，按下「包材重量」記錄後，再開始掃描成品。",
+                            "提醒",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+
+                        return;
+                    }
+
                     // 1) 修正雙重掃碼
                     string barcodeValue = SnRuleEngine.FixDoubleScanIfNeeded(raw).Trim();
                     // 2) 抽出真正 SN 主體
@@ -243,20 +261,6 @@ namespace Etica_Scale
                             MessageBox.Show(parseErr, "序號解析失敗",
                                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
-                        }
-
-                        // === 與畫面第一筆的生產日做 ±7 天比對 ===
-                        DateTime? baseProdDate = GetBaseProdDateFromGrid();
-                        if (baseProdDate.HasValue)
-                        {
-                            if (!SnRuleEngine.IsProdDateWithinRange(
-                                    baseProdDate.Value, newProdDate, 7, out string rangeErr))
-                            {
-                                PlayWarningSound();
-                                MessageBox.Show(rangeErr, "生產日異常",
-                                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                                return;
-                            }
                         }
 
                         if (_snInSession.Contains(barcodeValue)) return;
@@ -680,6 +684,10 @@ namespace Etica_Scale
                 btnSave.Enabled = false;
                 btnLoad.Enabled = false;
                 _btnCheckComPort.Enabled = false;
+                // 每次開始新一箱時，都要重新量包材重量
+                _packagingWeightKg = null;
+                if (btnPackagingWeight != null)
+                    btnPackagingWeight.Enabled = true;
             }
             else
             {
@@ -705,6 +713,11 @@ namespace Etica_Scale
 
                 if (_serialPort != null && _serialPort.IsOpen)
                     _serialPort.Close();
+
+                // 停止時也重置包材資訊
+                _packagingWeightKg = null;
+                if (btnPackagingWeight != null)
+                    btnPackagingWeight.Enabled = true;
             }
         }
 
@@ -722,6 +735,34 @@ namespace Etica_Scale
         {
             CheckComPort();
         }
+
+        // [包材重量] 按鈕：記錄目前磅秤上的包材重量，之後鎖住按鈕
+        private void btnPackagingWeight_Click(object sender, EventArgs e)
+        {
+            // 必須在 Start 狀態且磅秤有數值
+            if (_btnStart.Text == "Start")
+            {
+                MessageBox.Show("請先按下 Start，再放上包材並量測包材重量。", "提醒",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (!double.TryParse(_tBWeight2.Text, out double w))
+            {
+                MessageBox.Show("目前磅秤讀值無效，無法記錄包材重量。", "錯誤",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            _packagingWeightKg = w;
+
+            if (btnPackagingWeight != null)
+                btnPackagingWeight.Enabled = false;
+
+            MessageBox.Show($"已記錄包材重量：{w:F3} kg", "包材重量",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
 
         private void timer2_Tick(object sender, EventArgs e)
         {
@@ -770,11 +811,58 @@ namespace Etica_Scale
 
         private void btnSaveResult_Click(object sender, EventArgs e)
         {
+            // 先做「成品數量缺少」檢查
+            if (_packagingWeightKg == null)
+            {
+                PlayWarningSound();
+                MessageBox.Show("尚未記錄包材重量。", "提醒",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!double.TryParse(_tBWeight2.Text, out double grossWeight))
+            {
+                PlayWarningSound();
+                MessageBox.Show("目前磅秤讀值無效，無法判斷成品數量。", "錯誤",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // y = 箱子連同成品的總重 (kg)
+            // x = 包材重量 (kg)
+            // z = 144pcs 平均重量 (kg)
+            double netProductWeight = grossWeight - _packagingWeightKg.Value;
+
+            // 「短少重量」(預期 - 實際)，換算成 g
+            double shortageGrams = (ExpectedFullProductWeightKg - netProductWeight) * 1000.0;
+
+            // 若短少 >= 50g 視為可能少裝一顆以上 → 發出告警，不允許存檔
+            if (shortageGrams >= 50.0)
+            {
+                PlayWarningSound();
+                MessageBox.Show(
+                    "偵測到本箱成品總重量低於理論值，可能少裝 1 顆以上成品！\n\n" +
+                    $"理論重量(144pcs)：{ExpectedFullProductWeightKg:F3} kg\n" +
+                    $"包材重量：{_packagingWeightKg.Value:F3} kg\n" +
+                    $"實際成品重量：{netProductWeight:F3} kg\n" +
+                    $"估計短少：約 {shortageGrams:F0} g",
+                    "成品數量可能不足",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            // ===== 缺料檢查通過，才允許存檔 =====
             SaveDataGridViewToCsv();
             dataGridView1.Rows.Clear();
             _snInSession.Clear(); // 換批次清空
             change_status();
             _tBCartonNum.Text = "";
+
+            // 存檔後釋放包材狀態
+            _packagingWeightKg = null;
+            if (btnPackagingWeight != null)
+                btnPackagingWeight.Enabled = true;
         }
 
         private void btnClear_Click(object sender, EventArgs e)
@@ -782,6 +870,11 @@ namespace Etica_Scale
             _tBCartonNum.Text = "";
             dataGridView1.Rows.Clear();
             _snInSession.Clear(); // 清空畫面時清空 session SN
+
+            // 清空時也重置包材資訊
+            _packagingWeightKg = null;
+            if (btnPackagingWeight != null)
+                btnPackagingWeight.Enabled = true;
         }
 
         private void tmUpdateConfig_Tick(object sender, EventArgs e)
