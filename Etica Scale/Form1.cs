@@ -11,7 +11,7 @@ using System.IO;
 using System.Media;
 using System.IO.Ports;
 using System.Text.RegularExpressions;
-using System.Threading; 
+using System.Threading;
 
 namespace Etica_Scale
 {
@@ -83,11 +83,19 @@ namespace Etica_Scale
                 }
             }
 
-            CheckComPort();        // 檢查 COM
-            LoadTextBoxesContent();// 讀設定（在最後會初始化 _testSn）
+            CheckComPort();        
+            LoadTextBoxesContent();
+
+            // 初始化 PD / 包材重量顯示
+            ResetPdUi();
+            UpdatePdUi();
 
             try
             {
+                // 預設值
+                if (txtPDMaxWeight != null) txtPDMaxWeight.Text = "0";
+                if (txtPDMinWeight != null) txtPDMinWeight.Text = "0";
+
                 string soundPath = Path.Combine(Application.StartupPath, "sound", "warning.wav");
                 if (File.Exists(soundPath))
                 {
@@ -136,9 +144,9 @@ namespace Etica_Scale
             _lastScanTimeUtc = now;
             return false;
         }
-        
 
-        // 掃碼前的箱號檢查：
+
+        // 箱號檢查：
         // - 0 碼：不處理，讓後續流程自己判斷「不可為空」
         // - 未滿 10 碼：視為使用者還在輸入，不跳錯，只是不進入掃碼流程
         // - 滿 10 碼：用 CartonRule 做格式檢查，錯誤就彈出訊息並清空
@@ -177,8 +185,8 @@ namespace Etica_Scale
 
             return true;
         }
-        
-        // 按下 Start 前的強制檢查：箱號必須存在且符合完整規則
+
+        // 按下 Start 前檢查箱號存在且符合規則
         private bool EnsureCartonForStart()
         {
             string s = _tBCartonNum.Text?.Trim() ?? string.Empty;
@@ -217,7 +225,7 @@ namespace Etica_Scale
 
                     if (!PrecheckCartonForScan()) return;
 
-                    // 先記錄包材重量
+                    // 記錄包材重量
                     if (_packagingWeightKg == null)
                     {
                         PlayWarningSound();
@@ -353,7 +361,7 @@ namespace Etica_Scale
         private void Form1_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {
             if (e.KeyCode == Keys.Enter) e.IsInputKey = true;
-        }            
+        }
 
         private bool BarcodeExistsInDataGridView(string barcodeValue)
         {
@@ -406,11 +414,14 @@ namespace Etica_Scale
                     writer.WriteLine($"WoNum={_tBWoNum.Text}");
                     writer.WriteLine($"MaxWeight={_tBMaxWeight.Text}");
                     writer.WriteLine($"MinWeight={_tBMinWeight.Text}");
+
+                    // 顯示PD 上下限（寫回避免被覆蓋）
+                    if (txtPDMaxWeight != null) writer.WriteLine($"PDMaxWeight={txtPDMaxWeight.Text}");
+                    if (txtPDMinWeight != null) writer.WriteLine($"PDMinWeight={txtPDMinWeight.Text}");
                     writer.WriteLine($"SavePath={_tBSavePath.Text}");
                     var sel = comboBoxComPorts.SelectedItem;
                     writer.WriteLine($"ComPort={(sel == null ? "" : sel.ToString())}");
-
-                    // 將 TestListPath 寫回（如已初始化）
+                                       
                     if (!string.IsNullOrWhiteSpace(_testSnPath))
                         writer.WriteLine($"TestListPath={_testSnPath}");
                 }
@@ -438,6 +449,14 @@ namespace Etica_Scale
                                 _tBMaxWeight.Text = line.Substring("MaxWeight=".Length);
                             else if (line.StartsWith("MinWeight="))
                                 _tBMinWeight.Text = line.Substring("MinWeight=".Length);
+                            else if (line.StartsWith("PDMaxWeight=", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (txtPDMaxWeight != null) txtPDMaxWeight.Text = line.Substring("PDMaxWeight=".Length).Trim();
+                            }
+                            else if (line.StartsWith("PDMinWeight=", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (txtPDMinWeight != null) txtPDMinWeight.Text = line.Substring("PDMinWeight=".Length).Trim();
+                            }
                             else if (line.StartsWith("SavePath="))
                                 _tBSavePath.Text = line.Substring("SavePath=".Length);
                             else if (line.StartsWith("ComPort="))
@@ -465,7 +484,9 @@ namespace Etica_Scale
                 MessageBox.Show($"Error loading textboxes content: {ex.Message}");
             }
 
-            // 初始化 TEST-SN 路徑與服務（若 ini 未提供，使用預設值）
+            UpdatePdUi();
+
+            // OK/NG 樣品清單載入
             if (string.IsNullOrWhiteSpace(_testSnPath))
                 _testSnPath = Path.Combine(Application.StartupPath, "test_sn_list.txt");
 
@@ -475,10 +496,9 @@ namespace Etica_Scale
                 _testSnService = new TestSnService(_testSnPath);
             }
             catch
-            {
-                // 建立失敗就維持 null，不中斷主程式
+            {                
             }
-        }               
+        }
         private void SaveDataGridViewToCsv()
         {
             BoxFileService.SaveDataGridAndResult(
@@ -492,16 +512,13 @@ namespace Etica_Scale
                 _tBWeight2.Text);
         }
 
-
         private bool CheckIfCsvContainsValue(string filePath, string valueToCheck)
         {
             return BoxFileService.CsvContainsValue(filePath, valueToCheck);
         }
 
-
         private void tmCheckWeight_Tick(object sender, EventArgs e)
         {
-            // 依量測重量決定顏色，只有顏色從非紅/非黃切換成紅/黃時才播放一次警告音
             if (double.TryParse(_tBWeight2.Text, out double currentWeight))
             {
                 if (double.TryParse(_tBMaxWeight.Text, out double upperLimit) &&
@@ -511,8 +528,7 @@ namespace Etica_Scale
                     {
                         if (_tBWeight2.ForeColor != Color.Red)
                         {
-                            _tBWeight2.ForeColor = Color.Red;
-                            //PlayWarningSound();
+                            _tBWeight2.ForeColor = Color.Red;                            
                         }
                         else
                         {
@@ -523,8 +539,7 @@ namespace Etica_Scale
                     {
                         if (_tBWeight2.ForeColor != Color.Yellow)
                         {
-                            _tBWeight2.ForeColor = Color.Yellow;
-                            //PlayWarningSound();
+                            _tBWeight2.ForeColor = Color.Yellow;                            
                         }
                         else
                         {
@@ -549,7 +564,18 @@ namespace Etica_Scale
 
             lblScanedBoxCountToday.Text = GetTodayScanCount().ToString();
 
-            if (_tBWeight2.ForeColor == Color.Lime && lblScanCount.ForeColor == Color.LightGreen)
+            bool pdOk = false;
+            if (_packagingWeightKg.HasValue && double.TryParse(_tBWeight2.Text, out double gross))
+            {
+                double pdNet = gross - _packagingWeightKg.Value;
+                if (pdNet < 0) pdNet = 0;
+
+                pdOk = IsPdNetWeightInRange(pdNet, out _);
+            }
+
+            if (_tBWeight2.ForeColor == Color.Lime &&
+                lblScanCount.ForeColor == Color.LightGreen &&
+                pdOk)
             {
                 btnSaveResult.Enabled = true;
                 btnSaveResult.ForeColor = (btnSaveResult.ForeColor == Color.Red) ? Color.Black : Color.Red;
@@ -557,6 +583,7 @@ namespace Etica_Scale
             else
             {
                 btnSaveResult.Enabled = false;
+                btnSaveResult.ForeColor = Color.Black; 
             }
 
             btnClear.Enabled = dataGridView1.RowCount > 0;
@@ -566,7 +593,7 @@ namespace Etica_Scale
         {
             try
             {
-                // 防止短時間內重複觸發導致音效一直從頭被打斷
+                // 防止短時間內重複觸發音效
                 if ((DateTime.Now - _lastWarnTime).TotalMilliseconds < 800)
                     return;
 
@@ -583,9 +610,89 @@ namespace Etica_Scale
             }
         }
 
+        // PD / 包材重量顯示
+        private void ResetPdUi()
+        {
+            if (txtPDWeight != null) txtPDWeight.Text = "0";
+            if (txtPackWeight != null) txtPackWeight.Text = "0";
+        }
+
+        private bool TryGetPdLimitValues(out double pdMin, out double pdMax)
+        {
+            pdMin = 0;
+            pdMax = 0;
+
+            if (txtPDMinWeight == null || txtPDMaxWeight == null)
+                return false;
+
+            if (!double.TryParse(txtPDMinWeight.Text, out pdMin))
+                return false;
+
+            if (!double.TryParse(txtPDMaxWeight.Text, out pdMax))
+                return false;
+
+            return true;
+        }
+
+        private bool IsPdNetWeightInRange(double pdNetWeight, out string reason)
+        {
+            reason = "";
+
+            if (!TryGetPdLimitValues(out double pdMin, out double pdMax))
+            {
+                reason = "成品重量上下限設定值無效，請先確認 _setup.ini 或上限/下限欄位。";
+                return false;
+            }
+
+            // 避免上限/下限顛倒
+            if (pdMax < pdMin)
+            {
+                double tmp = pdMax;
+                pdMax = pdMin;
+                pdMin = tmp;
+            }
+
+            // 成品重量 = 目前量測 - 包材重量（kg）
+            if (pdNetWeight < pdMin || pdNetWeight > pdMax)
+            {
+                reason = $"成品重量超出範圍：{pdNetWeight:0.###} kg（允許 {pdMin:0.###} ~ {pdMax:0.###} kg）。";
+                return false;
+            }
+
+            return true;
+        }
+
+
+        private void UpdatePdUi()
+        {
+            // 顯示包材重量
+            if (txtPackWeight != null)
+                txtPackWeight.Text = (_packagingWeightKg.HasValue ? _packagingWeightKg.Value.ToString("0.###") : "0");
+
+            // 顯示成品重量 = 目前量測(_tBWeight2) - 包材重量
+            if (txtPDWeight == null) return;
+
+            if (!_packagingWeightKg.HasValue)
+            {
+                txtPDWeight.Text = "0";
+                return;
+            }
+
+            if (!double.TryParse(_tBWeight2.Text, out double grossWeight))
+            {
+                txtPDWeight.Text = "0";
+                return;
+            }
+
+            double net = grossWeight - _packagingWeightKg.Value;
+            if (net < 0) net = 0;
+            txtPDWeight.Text = net.ToString("0.###");
+        }
+
         private void scale_Tick(object sender, EventArgs e)
         {
             _tBWeight2.Text = indata;
+            UpdatePdUi();
         }
 
         public void RecSerial()
@@ -684,8 +791,9 @@ namespace Etica_Scale
                 btnSave.Enabled = false;
                 btnLoad.Enabled = false;
                 _btnCheckComPort.Enabled = false;
-                // 每次開始新一箱時，都要重新量包材重量
                 _packagingWeightKg = null;
+                ResetPdUi();
+                UpdatePdUi();
                 if (btnPackagingWeight != null)
                     btnPackagingWeight.Enabled = true;
             }
@@ -714,8 +822,9 @@ namespace Etica_Scale
                 if (_serialPort != null && _serialPort.IsOpen)
                     _serialPort.Close();
 
-                // 停止時也重置包材資訊
                 _packagingWeightKg = null;
+                ResetPdUi();
+                UpdatePdUi();
                 if (btnPackagingWeight != null)
                     btnPackagingWeight.Enabled = true;
             }
@@ -723,7 +832,6 @@ namespace Etica_Scale
 
         private void _btnStart_Click(object sender, EventArgs e)
         {
-            // 在切換到 Start 狀態前先檢查箱號（必須 10 碼且格式正確）
             if (_btnStart.Text == "Start")
             {
                 if (!EnsureCartonForStart()) return;
@@ -736,7 +844,7 @@ namespace Etica_Scale
             CheckComPort();
         }
 
-        // [包材重量] 按鈕：記錄目前磅秤上的包材重量，之後鎖住按鈕
+        // 記錄目前磅秤上的包材重量，之後鎖住按鈕
         private void btnPackagingWeight_Click(object sender, EventArgs e)
         {
             // 必須在 Start 狀態且磅秤有數值
@@ -755,6 +863,8 @@ namespace Etica_Scale
             }
 
             _packagingWeightKg = w;
+
+            UpdatePdUi();
 
             if (btnPackagingWeight != null)
                 btnPackagingWeight.Enabled = false;
@@ -811,7 +921,7 @@ namespace Etica_Scale
 
         private void btnSaveResult_Click(object sender, EventArgs e)
         {
-            // 先做「成品數量缺少」檢查
+            // 成品數量檢查
             if (_packagingWeightKg == null)
             {
                 PlayWarningSound();
@@ -824,6 +934,18 @@ namespace Etica_Scale
             {
                 PlayWarningSound();
                 MessageBox.Show("目前磅秤讀值無效，無法判斷成品數量。", "錯誤",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // 成品重量檢查
+            double pdNetWeight = grossWeight - _packagingWeightKg.Value;
+            if (pdNetWeight < 0) pdNetWeight = 0;
+
+            if (!IsPdNetWeightInRange(pdNetWeight, out string pdReason))
+            {
+                PlayWarningSound();
+                MessageBox.Show(pdReason, "提醒",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -852,15 +974,28 @@ namespace Etica_Scale
                 return;
             }
 
-            // ===== 缺料檢查通過，才允許存檔 =====
+            //存檔前再確認成品重量上下限
+            double pdNetWeightFinal = grossWeight - _packagingWeightKg.Value;
+            if (pdNetWeightFinal < 0) pdNetWeightFinal = 0;
+
+            if (!IsPdNetWeightInRange(pdNetWeightFinal, out string pdReasonFinal))
+            {
+                PlayWarningSound();
+                MessageBox.Show(pdReasonFinal, "提醒",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+                        
             SaveDataGridViewToCsv();
             dataGridView1.Rows.Clear();
-            _snInSession.Clear(); // 換批次清空
+            _snInSession.Clear(); 
             change_status();
             _tBCartonNum.Text = "";
 
             // 存檔後釋放包材狀態
             _packagingWeightKg = null;
+            ResetPdUi();
+            UpdatePdUi();
             if (btnPackagingWeight != null)
                 btnPackagingWeight.Enabled = true;
         }
@@ -873,6 +1008,8 @@ namespace Etica_Scale
 
             // 清空時也重置包材資訊
             _packagingWeightKg = null;
+            ResetPdUi();
+            UpdatePdUi();
             if (btnPackagingWeight != null)
                 btnPackagingWeight.Enabled = true;
         }
@@ -894,31 +1031,6 @@ namespace Etica_Scale
         private bool CheckShopfloorForDuplicateSN(string sn, out string foundFile, out string foundCarton)
         {
             return BoxFileService.CheckShopfloorForDuplicateSN(sn, out foundFile, out foundCarton);
-        }
-
-        /// <summary>
-        /// 從 dataGridView 第一列的 SN 解析生產日期；
-        /// 若沒有資料列、或解析失敗，回傳 null。
-        /// </summary>
-        private DateTime? GetBaseProdDateFromGrid()
-        {
-            if (dataGridView1.Rows.Count == 0) return null;
-
-            var firstRow = dataGridView1.Rows[0];
-            var val = firstRow.Cells[_snColumnIndex].Value;
-            if (val == null) return null;
-
-            string firstSn = val.ToString();
-            if (!SnRuleEngine.TryParseSnInfo(firstSn,
-                                             out DateTime baseProdDate,
-                                             out _,
-                                             out _))
-            {
-                return null;
-            }
-
-            return baseProdDate;
-        }
-
+        }        
     }
 }
