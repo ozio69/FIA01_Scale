@@ -4,18 +4,13 @@ using System.Text.RegularExpressions;
 namespace Etica_Scale
 {
     /// <summary>
-    /// 箱號規則：SEyyMDDxxx（共 10 碼）
-    ///  - SE：固定前綴
-    ///  - yy：西元年後兩碼
-    ///  - M ：月份碼（1~9, A=10, B=11, C=12）
-    ///  - DD：日期 01~31
-    ///  - xxx：流水號，英數三碼
+    /// 箱號規則：固定大寫 'S' 開頭，後接 9 碼純數字（共 10 碼），例如 S426054001
     /// 僅負責純邏輯，不存取 UI 控制項。
     /// </summary>
     public static class CartonRule
     {
         public const int ExpectedLength = 10;
-        public const string Example = "SE25A16007";
+        public const string Example = "S426054001";
 
         /// <summary>
         /// 長度是否為 10 碼（已 Trim）。
@@ -27,7 +22,7 @@ namespace Etica_Scale
         }
 
         /// <summary>
-        /// 嚴格檢查 SEyyMDDxxx 規則（會同時檢查長度）。
+        /// 嚴格檢查格式：固定大寫 'S' 起頭，整體為 10 碼，且後 9 碼為純數字（會同時檢查長度）。
         /// </summary>
         public static bool IsFormatValid(string carton, out string errorMsg)
         {
@@ -47,38 +42,17 @@ namespace Etica_Scale
                 return false;
             }
 
-            if (!s.StartsWith("SE", StringComparison.OrdinalIgnoreCase))
+            // 必須以大寫 S 開頭
+            if (s[0] != 'S')
             {
-                errorMsg = "箱號必須以「SE」開頭。";
+                errorMsg = "箱號必須以大寫 'S' 開頭。";
                 return false;
             }
 
-            string yy = s.Substring(2, 2);
-            string m = s.Substring(4, 1);
-            string dd = s.Substring(5, 2);
-            string seq = s.Substring(7, 3);
-
-            if (!Regex.IsMatch(yy, @"^\d{2}$"))
+            // 後 9 碼必須為數字
+            if (!Regex.IsMatch(s, @"^S\d{9}$"))
             {
-                errorMsg = "年份碼（第 3-4 碼）需為數字。";
-                return false;
-            }
-
-            if (!Regex.IsMatch(m, @"^[1-9A-Ca-c]$"))
-            {
-                errorMsg = "月份碼（第 5 碼）需為 1~9 或 A~C。";
-                return false;
-            }
-
-            if (!Regex.IsMatch(dd, @"^(0[1-9]|[12][0-9]|3[01])$"))
-            {
-                errorMsg = "日期（第 6-7 碼）不在 01~31 範圍內。";
-                return false;
-            }
-
-            if (!Regex.IsMatch(seq, @"^[0-9A-Z]{3}$"))
-            {
-                errorMsg = "流水號（最後 3 碼）需為英數字。";
+                errorMsg = "箱號格式錯誤：應為 'S' 後接 9 碼純數字。";
                 return false;
             }
 
@@ -109,7 +83,7 @@ namespace Etica_Scale
             if (!IsFormatValid(s, out errorMsg))
             {
                 if (string.IsNullOrEmpty(errorMsg))
-                    errorMsg = "箱號格式不符 SEyyMDDxxx 規則。";
+                    errorMsg = "箱號格式需為 S 開頭，後接 9 碼純數字。";
                 return false;
             }
 
@@ -117,47 +91,14 @@ namespace Etica_Scale
         }
 
         /// <summary>
-        /// 從箱號解析出日期（以 20yy 為年份；M 支援 1~9,A,B,C → 1~12 月）。
-        /// 目前尚未在主程式使用，先預留未來可能擴充。
+        /// 新格式為固定 S 開頭 + 9 碼數字，不包含可解析的日期資訊，故此方法回傳失敗。
+        /// 如需從此箱號取得其他資訊，請提供新的編碼規則或擴充要求。
         /// </summary>
         public static bool TryParseCartonDate(string carton, out DateTime date, out string errorMsg)
         {
             date = DateTime.MinValue;
-            errorMsg = null;
-
-            if (!IsFormatValid(carton, out errorMsg))
-                return false;
-
-            string s = carton.Trim();
-            string yy = s.Substring(2, 2);
-            string m = s.Substring(4, 1).ToUpperInvariant();
-            string dd = s.Substring(5, 2);
-
-            int year = 2000 + int.Parse(yy);
-
-            int month;
-            if (char.IsDigit(m[0]))
-            {
-                month = int.Parse(m);
-            }
-            else
-            {
-                // A=10, B=11, C=12
-                month = 10 + (m[0] - 'A');
-            }
-
-            int day = int.Parse(dd);
-
-            try
-            {
-                date = new DateTime(year, month, day);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                errorMsg = "箱號中的日期無效：" + ex.Message;
-                return false;
-            }
+            errorMsg = "新的箱號格式為 S 開頭 + 9 碼純數字，不包含可解析的日期。";
+            return false;
         }
     }
 }

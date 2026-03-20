@@ -58,7 +58,7 @@ namespace Etica_Scale
             string labchk_Result = GetString(obj, "labchk_Result");
             string final_Result = GetString(obj, "final_Result");
             string pdwt_Result = GetString(obj, "pdwt_Result");
-            string gp12_Result = GetString(obj, "gp12_Result");
+            //string gp12_Result = GetString(obj, "gp12_Result");
             string connins_Result = GetString(obj, "connins_Result");            
 
             var errors = new List<string>();
@@ -76,8 +76,8 @@ namespace Etica_Scale
                 errors.Add($"成品測試 測試 NG 或 未測試，測試結果為: {Fmt(final_Result)}");
             if (!string.Equals(pdwt_Result, "OK", StringComparison.OrdinalIgnoreCase))
                 errors.Add($"單體秤重 測試 NG 或 未測試，測試結果為: {Fmt(pdwt_Result)}");
-            if (!string.Equals(gp12_Result, "Pass", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"GP12 測試 NG 或 未測試，測試結果為: {Fmt(gp12_Result)}");
+            //if (!string.Equals(gp12_Result, "Pass", StringComparison.OrdinalIgnoreCase))
+            //    errors.Add($"GP12 測試 NG 或 未測試，測試結果為: {Fmt(gp12_Result)}");
             if (!string.Equals(connins_Result, "OK", StringComparison.OrdinalIgnoreCase))
                 errors.Add($"連接器測試 NG 或 未測試，測試結果為: {Fmt(connins_Result)}");
 
@@ -90,7 +90,7 @@ namespace Etica_Scale
                 ["labchk_Result"] = labchk_Result,
                 ["final_Result"] = final_Result,
                 ["pdwt_Result"] = pdwt_Result,
-                ["gp12_Result"] = gp12_Result,
+                //["gp12_Result"] = gp12_Result,
                 ["connins_Result"] = connins_Result
             };
 
